@@ -62,6 +62,15 @@ pub fn read(path: &Path) -> Result<Buffer, FileError> {
 /// Saves `buffer` to `path`. Symlinks are followed to their target so the
 /// link itself is never replaced by a regular file.
 pub fn save(buffer: &Buffer, path: &Path, options: &SaveOptions) -> Result<(), FileError> {
+    save_with(path, options, |file| write_contents(file, buffer, path))
+}
+
+/// Shared save path. `write` is injectable so failed writes can be tested
+/// without relying on environmental faults such as a full filesystem.
+fn save_with<F>(path: &Path, options: &SaveOptions, mut write: F) -> Result<(), FileError>
+where
+    F: FnMut(&mut dyn Write) -> Result<(), FileError>,
+{
     let target = resolve_target(path)?;
     let parent = target
         .parent()
@@ -77,9 +86,10 @@ pub fn save(buffer: &Buffer, path: &Path, options: &SaveOptions) -> Result<(), F
         });
     }
 
-    // Existing permissions are restored explicitly after the temp file is
-    // created; `OpenOptions::mode` alone would be masked by the process umask.
-    // New files keep the umask-derived 0o666 default.
+    // The temporary file is private while it is being written. The exact
+    // target mode (including special bits) is applied afterwards, because
+    // `OpenOptions::mode` alone would be masked by the process umask. New
+    // files keep the umask-derived 0o666 default.
     let existing_mode = match fs::metadata(&target) {
         Ok(metadata) => Some(metadata.permissions().mode() & 0o7777),
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
@@ -96,7 +106,7 @@ pub fn save(buffer: &Buffer, path: &Path, options: &SaveOptions) -> Result<(), F
     }
 
     if options.atomic {
-        let temp = write_temp(buffer, &target, parent, existing_mode)?;
+        let temp = write_temp(&target, parent, existing_mode, &mut write)?;
         if let Err(error) = fs::rename(&temp, &target) {
             let _ = fs::remove_file(&temp);
             return Err(FileError::Save {
@@ -115,7 +125,7 @@ pub fn save(buffer: &Buffer, path: &Path, options: &SaveOptions) -> Result<(), F
                 path: target.clone(),
                 message: error.to_string(),
             })?;
-        write_contents(&mut file, buffer, &target)?;
+        write(&mut file)?;
     }
 
     // Directory fsync makes the rename durable. If the filesystem refuses it
@@ -176,18 +186,21 @@ fn make_backup(target: &Path) -> Result<(), FileError> {
 
 static TEMP_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-fn write_temp(
-    buffer: &Buffer,
+fn write_temp<F>(
     target: &Path,
     parent: &Path,
     existing_mode: Option<u32>,
-) -> Result<PathBuf, FileError> {
+    mut write: F,
+) -> Result<PathBuf, FileError>
+where
+    F: FnMut(&mut dyn Write) -> Result<(), FileError>,
+{
     for attempt in 0..64 {
         let sequence = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
         let name = format!(".vellum-{}-{}-{attempt}.tmp", std::process::id(), sequence);
         let temp = parent.join(name);
-        // Keep the temporary file private until the exact target permissions
-        // have been applied. New files are left umask-derived.
+        // Keep the temporary file private while its contents are incomplete.
+        // New files are left umask-derived.
         let create_mode = if existing_mode.is_some() {
             0o600
         } else {
@@ -208,6 +221,14 @@ fn write_temp(
                 });
             }
         };
+        if let Err(error) = write(&mut file) {
+            drop(file);
+            let _ = fs::remove_file(&temp);
+            return Err(error);
+        }
+        // Apply the final mode only after all bytes have been written and
+        // flushed. Writing after a chmod can clear setuid/setgid bits on some
+        // systems and can expose partially written data with a permissive mode.
         if let Some(mode) = existing_mode {
             if let Err(error) = file.set_permissions(fs::Permissions::from_mode(mode)) {
                 drop(file);
@@ -217,11 +238,6 @@ fn write_temp(
                     message: format!("cannot set temporary file permissions: {error}"),
                 });
             }
-        }
-        if let Err(error) = write_contents(&mut file, buffer, target) {
-            drop(file);
-            let _ = fs::remove_file(&temp);
-            return Err(error);
         }
         if let Err(error) = file.sync_all() {
             drop(file);
@@ -239,7 +255,11 @@ fn write_temp(
     })
 }
 
-fn write_contents(file: &mut File, buffer: &Buffer, path: &Path) -> Result<(), FileError> {
+fn write_contents<W: Write + ?Sized>(
+    file: &mut W,
+    buffer: &Buffer,
+    path: &Path,
+) -> Result<(), FileError> {
     let contents = buffer.text();
     file.write_all(contents.as_bytes())
         .and_then(|()| file.flush())
@@ -450,5 +470,118 @@ mod tests {
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o640
         );
+    }
+
+    fn temp_files(dir: &TestDir) -> Vec<PathBuf> {
+        fs::read_dir(&dir.0)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with(".vellum-") && name.ends_with(".tmp"))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn temporary_file_is_private_while_writing() {
+        let _lock = UMASK_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        let dir = TestDir::new();
+        let path = dir.join("script.sh");
+        fs::write(&path, "old").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut checked = false;
+
+        save_with(&path, &SaveOptions::default(), |file| {
+            file.write_all(b"new").unwrap();
+            file.flush().unwrap();
+            let temps = temp_files(&dir);
+            assert_eq!(temps.len(), 1);
+            assert_eq!(
+                fs::metadata(&temps[0]).unwrap().permissions().mode() & 0o7777,
+                0o600
+            );
+            checked = true;
+            Ok(())
+        })
+        .unwrap();
+
+        assert!(checked);
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o7777,
+            0o755
+        );
+        assert!(temp_files(&dir).is_empty());
+    }
+
+    #[test]
+    fn special_permission_bits_are_preserved_when_supported() {
+        let dir = TestDir::new();
+        let path = dir.join("special.sh");
+        fs::write(&path, "old").unwrap();
+        if fs::set_permissions(&path, fs::Permissions::from_mode(0o4755)).is_err() {
+            eprintln!("skipping special-bit test: filesystem refused setuid mode");
+            return;
+        }
+        let before = fs::metadata(&path).unwrap().permissions().mode() & 0o7777;
+        if before & 0o4000 == 0 {
+            eprintln!("skipping special-bit test: filesystem cleared setuid mode");
+            return;
+        }
+
+        save(&Buffer::from_text("new"), &path, &SaveOptions::default()).unwrap();
+
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o7777,
+            before
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+    }
+
+    #[test]
+    fn failed_write_leaves_original_and_removes_temp() {
+        let dir = TestDir::new();
+        let path = dir.join("notes.txt");
+        fs::write(&path, "original").unwrap();
+
+        let error = save_with(&path, &SaveOptions::default(), |_| {
+            Err(FileError::Save {
+                path: path.clone(),
+                message: "injected write failure".to_owned(),
+            })
+        })
+        .unwrap_err();
+
+        assert!(error.to_string().contains("injected write failure"));
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+        assert!(temp_files(&dir).is_empty());
+    }
+
+    #[test]
+    fn failed_rename_leaves_original_and_removes_temp() {
+        let dir = TestDir::new();
+        let target = dir.join("directory");
+        fs::create_dir(&target).unwrap();
+
+        let error = save(&Buffer::from_text("data"), &target, &SaveOptions::default()).unwrap_err();
+
+        assert!(error.to_string().contains("rename failed"));
+        assert!(target.is_dir());
+        assert!(temp_files(&dir).is_empty());
+    }
+
+    #[test]
+    fn successful_atomic_save_replaces_content_without_leaving_temp_files() {
+        let dir = TestDir::new();
+        let path = dir.join("notes.txt");
+        fs::write(&path, "old").unwrap();
+
+        save(&Buffer::from_text("new\n"), &path, &SaveOptions::default()).unwrap();
+
+        assert_eq!(fs::read(&path).unwrap(), b"new\n");
+        assert!(temp_files(&dir).is_empty());
     }
 }

@@ -14,6 +14,9 @@ follow semantic versioning.
 
 ### Fixed
 
+- Atomic saves now write and flush the complete temp file before applying the
+  original mode, preserving special bits and avoiding partially written data
+  with permissive permissions. Failed writes and renames remove temp files.
 - Command-line and Save As paths now retain their original `OsString` bytes,
   so non-UTF-8 Linux filenames are no longer corrupted.
 - Bracketed paste is now mode-aware: prompts receive text without editing the
