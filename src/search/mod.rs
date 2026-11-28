@@ -120,6 +120,22 @@ fn as_match(line: usize, start: usize, end: usize) -> Match {
     }
 }
 
+/// Direction-aware search entry point used by the application.
+pub fn find_next_or_previous(
+    buffer: &Buffer,
+    query: &str,
+    from: Pos,
+    ignore_case: bool,
+    wrap: bool,
+    backwards: bool,
+) -> Option<Match> {
+    if backwards {
+        find_previous(buffer, query, from, ignore_case, wrap)
+    } else {
+        find_next(buffer, query, from, ignore_case, wrap)
+    }
+}
+
 /// Replaces every match in the given (exclusive) line range.
 pub fn replacement_changes(
     buffer: &Buffer,
@@ -128,6 +144,19 @@ pub fn replacement_changes(
     ignore_case: bool,
     lines: Range<usize>,
 ) -> Vec<Change> {
+    replacement_changes_flags(buffer, query, replacement, ignore_case, lines, false)
+}
+
+/// Replacement with an optional "first match per line only" mode (`:s` vs
+/// `:s/.../g`).
+pub fn replacement_changes_flags(
+    buffer: &Buffer,
+    query: &str,
+    replacement: &str,
+    ignore_case: bool,
+    lines: Range<usize>,
+    first_only: bool,
+) -> Vec<Change> {
     if query.is_empty() {
         return Vec::new();
     }
@@ -135,7 +164,7 @@ pub fn replacement_changes(
     let mut changes = Vec::new();
     for line in lines.start.min(end)..end {
         let old = buffer.line(line).unwrap();
-        let replaced = replace_in_line(&old.text, query, replacement, ignore_case);
+        let replaced = replace_in_line(&old.text, query, replacement, ignore_case, first_only);
         if replaced != old.text {
             changes.push(Change::new(
                 line,
@@ -147,7 +176,13 @@ pub fn replacement_changes(
     changes
 }
 
-fn replace_in_line(text: &str, query: &str, replacement: &str, ignore_case: bool) -> String {
+fn replace_in_line(
+    text: &str,
+    query: &str,
+    replacement: &str,
+    ignore_case: bool,
+    first_only: bool,
+) -> String {
     let mut out = String::with_capacity(text.len());
     let mut cursor = 0;
     for (start, end) in matches_in_line(text, query, ignore_case) {
@@ -157,6 +192,9 @@ fn replace_in_line(text: &str, query: &str, replacement: &str, ignore_case: bool
         out.push_str(&text[cursor..start]);
         out.push_str(replacement);
         cursor = end;
+        if first_only {
+            break;
+        }
     }
     out.push_str(&text[cursor..]);
     out

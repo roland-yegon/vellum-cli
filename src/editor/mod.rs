@@ -3,6 +3,8 @@
 //! This module is deliberately independent of the terminal and of the input
 //! layer so that editing workflows can be tested headlessly.
 
+use std::path::PathBuf;
+
 pub mod buffer;
 pub mod cursor;
 pub mod history;
@@ -61,6 +63,12 @@ impl Editor {
 
     pub fn history(&self) -> &History {
         &self.history
+    }
+
+    /// Updates document metadata after a successful save.
+    pub fn buffer_mut_for_save(&mut self, path: PathBuf) {
+        self.buffer.set_path(path);
+        self.buffer.set_modified(false);
     }
 
     /// Opens a grouping scope. All changes until `commit_change` form one
