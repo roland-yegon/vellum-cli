@@ -13,7 +13,7 @@ use std::{
 };
 
 use crossterm::{
-    cursor::{Hide, Show},
+    cursor::{Hide, SetCursorStyle, Show},
     event::{DisableBracketedPaste, EnableBracketedPaste},
     execute, queue,
     style::ResetColor,
@@ -39,6 +39,7 @@ pub fn restore_terminal() {
         stdout,
         DisableBracketedPaste,
         ResetColor,
+        SetCursorStyle::DefaultUserShape,
         Show,
         LeaveAlternateScreen
     );

@@ -8,6 +8,7 @@ use std::path::PathBuf;
 pub mod buffer;
 pub mod cursor;
 pub mod history;
+pub mod rules;
 pub mod selection;
 pub mod text;
 

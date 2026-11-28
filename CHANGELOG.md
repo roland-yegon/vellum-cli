@@ -6,6 +6,21 @@ follow semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Typed `(`, `[`, `{`, `"` and `'` now insert matching pairs, step over an
+  existing closer and delete empty pairs with `Backspace`.
+- Indentation now follows the current line's tab/space style, adds a level after
+  `{`, `(` or `[`, and dedents before a closer on a blank indented line.
+- `editing.auto_close_pairs` controls pair insertion; `auto_indent` now defaults
+  to enabled.
+
+### Changed
+
+- The logical cursor is always drawn as a reverse-video block, including on
+  empty lines, at EOL and while horizontally scrolled. The real terminal cursor
+  is hidden while editing and restored to the user's shape on cleanup.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added

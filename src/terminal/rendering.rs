@@ -6,9 +6,11 @@ use std::{
 };
 
 use crossterm::{
-    cursor::{MoveTo, SetCursorStyle},
+    cursor::{Hide, MoveTo},
     queue,
-    style::{Color, Print, ResetColor, SetBackgroundColor, SetForegroundColor},
+    style::{
+        Attribute, Color, Print, ResetColor, SetAttribute, SetBackgroundColor, SetForegroundColor,
+    },
     terminal::{Clear, ClearType},
 };
 
@@ -16,7 +18,6 @@ use crate::{
     app::App,
     config::theme::{SyntaxPalette, Theme},
     editor::{LineEnding, Pos, text},
-    input::Mode,
     search,
     syntax::TokenKind,
     ui::{Level, statusline},
@@ -31,6 +32,7 @@ const HELP_LINES: &[&str] = &[
     "  d<motion> delete   c<motion> change   y<motion> yank",
     "  dd / cc / yy current line                 p/P paste",
     "  u undo   Ctrl-r redo   . repeat last change",
+    "  () [] {} \"\" '' auto-close   Enter indents   } dedents",
     "  / ? search   n N next/previous match   :noh clear",
     "  :w save   :w PATH save as   :q quit   :q! force quit",
     "  :e PATH open   :s/old/new/[g] substitute   :copy clipboard",
@@ -181,6 +183,7 @@ impl Renderer {
         )?;
 
         let mut cursor_target = None;
+        let mut cursor_overlay = None;
         if let (Some(prefix), Some((prompt_text, prompt_cursor))) =
             (app.prompt_prefix(), app.prompt())
         {
@@ -190,10 +193,11 @@ impl Renderer {
                 self.out,
                 MoveTo(0, (height - 1) as u16),
                 SetForegroundColor(theme.text),
-                Print(rendered),
+                Print(&rendered),
                 ResetColor
             )?;
             cursor_target = Some((col, (height - 1) as u16));
+            cursor_overlay = Some(glyph_at_display_col(&rendered, col as usize));
         } else {
             let message_row = (height - 1) as u16;
             if app.help_visible() {
@@ -241,21 +245,37 @@ impl Renderer {
             }
         }
 
-        if cursor_target.is_none()
-            && !app.help_visible()
-            && cursor_line >= top
-            && cursor_line < top + editing_rows
-        {
-            let screen_col = gutter + cursor_display.saturating_sub(left);
-            if screen_col < width {
-                cursor_target = Some((screen_col as u16, (cursor_line - top) as u16));
+        if cursor_target.is_none() && !app.help_visible() {
+            if let Some((col, row)) = document_cursor_target(
+                cursor_line,
+                cursor_display,
+                top,
+                left,
+                gutter,
+                width,
+                editing_rows,
+            ) {
+                let line = app.buffer().line_text(cursor_line);
+                cursor_overlay = Some(cursor_cell(line, cursor_col, tab_width));
+                cursor_target = Some((col, row));
             }
         }
-        let style = match mode {
-            Mode::Insert | Mode::Prompt(_) => SetCursorStyle::BlinkingBar,
-            _ => SetCursorStyle::SteadyBlock,
-        };
-        queue!(self.out, style)?;
+        if let (Some((col, row)), Some(cell)) = (cursor_target, cursor_overlay) {
+            let cell = if text::display_width(&cell) + col as usize > width {
+                " ".to_owned()
+            } else {
+                cell
+            };
+            queue!(
+                self.out,
+                MoveTo(col, row),
+                SetAttribute(Attribute::Reverse),
+                Print(cell),
+                SetAttribute(Attribute::NoReverse),
+                ResetColor
+            )?;
+        }
+        queue!(self.out, Hide)?;
         match cursor_target {
             Some((col, row)) => queue!(self.out, MoveTo(col, row))?,
             None => queue!(self.out, MoveTo(0, 0))?,
@@ -288,11 +308,7 @@ impl Renderer {
         for pair in offsets.windows(2) {
             let (start, end) = (pair[0], pair[1]);
             let cluster = &text[start..end];
-            let rendered: Cow<'_, str> = if cluster == "\t" {
-                Cow::Owned(" ".repeat(tab_width - col % tab_width.max(1)))
-            } else {
-                text::display_text(cluster, tab_width)
-            };
+            let rendered = rendered_cluster(cluster, col, tab_width);
             let width = text::display_width(&rendered);
             if width == 0 {
                 continue;
@@ -333,6 +349,88 @@ impl Renderer {
         }
         queue!(self.out, ResetColor)
     }
+}
+
+/// Rendered text for the grapheme occupying a screen column range.
+fn rendered_cluster<'a>(cluster: &'a str, col: usize, tab_width: usize) -> Cow<'a, str> {
+    if cluster == "\t" {
+        let tab_width = tab_width.max(1);
+        Cow::Owned(" ".repeat(tab_width - col % tab_width))
+    } else {
+        text::display_text(cluster, tab_width)
+    }
+}
+
+/// Keeps a reverse-video cursor to one terminal cell, except for a wide glyph.
+fn cursor_glyph(rendered: &str) -> String {
+    let first = match rendered.chars().next() {
+        Some(first) => first,
+        None => return " ".to_owned(),
+    };
+    if text::display_width(&first.to_string()) >= 2 {
+        return rendered.to_owned();
+    }
+    first.to_string()
+}
+
+/// Screen position of the document cursor after viewport scrolling.
+fn document_cursor_target(
+    cursor_line: usize,
+    cursor_display: usize,
+    top: usize,
+    left: usize,
+    gutter: usize,
+    width: usize,
+    editing_rows: usize,
+) -> Option<(u16, u16)> {
+    if cursor_line < top || cursor_line >= top.saturating_add(editing_rows) {
+        return None;
+    }
+    let offset = cursor_display.checked_sub(left)?;
+    let screen_col = gutter.checked_add(offset)?;
+    (screen_col < width).then_some((screen_col as u16, (cursor_line - top) as u16))
+}
+
+/// The visible glyph under the document cursor, or a blank cell at EOL.
+fn cursor_cell(line: &str, byte: usize, tab_width: usize) -> String {
+    let byte = text::snap_to_grapheme(line, byte);
+    let mut col = text::display_col_at_with_tab(line, byte, tab_width);
+    for pair in text::grapheme_offsets(line).windows(2) {
+        let (start, end) = (pair[0], pair[1]);
+        if start < byte {
+            continue;
+        }
+        let rendered = rendered_cluster(&line[start..end], col, tab_width);
+        if text::display_width(&rendered) > 0 {
+            return cursor_glyph(&rendered);
+        }
+        // Zero-width format characters do not occupy a terminal cell.
+        col = text::display_col_at_with_tab(line, end, tab_width);
+    }
+    " ".to_owned()
+}
+
+/// The rendered glyph occupying a prompt column, or a blank cell at EOL.
+fn glyph_at_display_col(rendered: &str, col: usize) -> String {
+    let mut start_col = 0;
+    for pair in text::grapheme_offsets(rendered).windows(2) {
+        let (start, end) = (pair[0], pair[1]);
+        let cluster = &rendered[start..end];
+        let width = text::display_width(cluster);
+        if width == 0 {
+            continue;
+        }
+        if col < start_col + width {
+            return if col == start_col {
+                cluster.to_owned()
+            } else {
+                // The cursor never lands in the second cell of a wide glyph.
+                " ".to_owned()
+            };
+        }
+        start_col += width;
+    }
+    " ".to_owned()
 }
 
 fn line_numbers_enabled(app: &App) -> bool {
@@ -435,6 +533,35 @@ mod tests {
         let (rendered, col) = prompt_view(":", "0123456789", 4, 5, 0, 4);
         assert_eq!(rendered, ":1234");
         assert_eq!(col, 4);
+    }
+
+    #[test]
+    fn document_cursor_target_follows_vertical_and_horizontal_scrolling() {
+        assert_eq!(document_cursor_target(2, 10, 1, 8, 3, 12, 4), Some((5, 1)));
+        assert_eq!(document_cursor_target(2, 7, 1, 8, 3, 12, 4), None);
+        assert_eq!(document_cursor_target(5, 10, 1, 8, 3, 12, 4), None);
+        assert_eq!(document_cursor_target(2, 10, 1, 8, 3, 5, 4), None);
+    }
+
+    #[test]
+    fn cursor_cell_matches_tabs_wide_glyphs_and_empty_lines() {
+        assert_eq!(cursor_cell("abc", 0, 4), "a");
+        assert_eq!(cursor_cell("abc", 3, 4), " ");
+        assert_eq!(cursor_cell("", 0, 4), " ");
+        assert_eq!(cursor_cell("\tabc", 0, 4), " ");
+        assert_eq!(cursor_cell("界x", 0, 4), "界");
+        assert_eq!(cursor_cell("a\u{0001}", 1, 4), "^");
+    }
+
+    #[test]
+    fn prompt_cursor_overlay_tracks_the_scrolled_glyph() {
+        assert_eq!(glyph_at_display_col(":abc", 1), "a");
+        assert_eq!(glyph_at_display_col(":abc", 4), " ");
+        assert_eq!(glyph_at_display_col(":界x", 1), "界");
+        assert_eq!(glyph_at_display_col(":界x", 3), "x");
+        let (rendered, col) = prompt_view(":", "0123456789", 10, 5, 0, 4);
+        assert_eq!(rendered, ":789");
+        assert_eq!(glyph_at_display_col(&rendered, col as usize), " ");
     }
 
     #[test]

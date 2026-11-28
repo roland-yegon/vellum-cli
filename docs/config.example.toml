@@ -14,7 +14,8 @@ highlight = true
 
 [editing]
 expand_tabs = false
-auto_indent = false
+auto_indent = true
+auto_close_pairs = true
 default_line_ending = "lf" # lf, crlf or none
 
 [file]

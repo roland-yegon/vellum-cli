@@ -61,6 +61,7 @@ pub struct SearchConfig {
 pub struct EditingConfig {
     pub expand_tabs: bool,
     pub auto_indent: bool,
+    pub auto_close_pairs: bool,
     /// `lf`, `crlf` or `none`; only used for newly created files.
     pub default_line_ending: String,
 }
@@ -102,7 +103,8 @@ impl Default for EditingConfig {
     fn default() -> Self {
         Self {
             expand_tabs: false,
-            auto_indent: false,
+            auto_indent: true,
+            auto_close_pairs: true,
             default_line_ending: "lf".to_owned(),
         }
     }
@@ -279,13 +281,16 @@ mod tests {
         let path = dir.join("config.toml");
         fs::write(
             &path,
-            "tab_width = 2\nline_numbers = false\ntheme = \"ansi\"\n[search]\nignore_case = true\n",
+            "tab_width = 2\nline_numbers = false\ntheme = \"ansi\"\n[search]\nignore_case = true\n[editing]\nauto_close_pairs = false\nauto_indent = false\nexpand_tabs = true\n",
         )
         .unwrap();
         let config = load(Some(&path)).unwrap();
         assert_eq!(config.tab_width, 2);
         assert!(!config.line_numbers);
         assert!(config.search.ignore_case);
+        assert!(!config.editing.auto_close_pairs);
+        assert!(!config.editing.auto_indent);
+        assert!(config.editing.expand_tabs);
         fs::remove_dir_all(&dir).ok();
     }
 

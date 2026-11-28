@@ -72,6 +72,13 @@ the prompt string, Normal-mode pastes use the `p` path, and Visual-mode pastes
 replace the selection through the same transaction mechanism. Undo/redo splice
 stored line slices back and clamp the cursor to the restored buffer.
 
+`editor::rules` holds the typed-pair and indentation policy: it decides when a
+character opens or skips a pair, when an empty pair should be deleted, how much
+to dedent, and which indentation unit matches existing text. `App` applies those
+decisions inside the same transactions as ordinary typing, so auto-pairs and
+indentation remain one undoable change. Paste and selections bypass pair
+wrapping.
+
 `App::execute` records mutating actions for dot repeat. Replay uses the current
 cursor position, which is why cursor-relative motions are re-evaluated; it also
 invalidates edit highlighting and resets the `n`/`N` search continuation. Counts
@@ -139,7 +146,10 @@ horizontal scrolling share one tab-aware display-width calculation. The prompt
 is drawn from screen column 0 and scrolls horizontally when it is longer than
 the row; its cursor column is `prefix display width + visible prompt display
 column`, clamped to the last column. The document gutter is deliberately not
-part of that calculation.
+part of that calculation. A reverse-video block is printed directly over the
+glyph occupying that cell (or a blank cell at EOL), so the cursor is independent
+of terminal colors and cursor-shape support; the real cursor stays hidden while
+editing.
 
 Messages are transient and single-line. The help overlay replaces the editing
 area and shows a short command reference plus a close hint.
@@ -151,7 +161,9 @@ styling. All dynamic text—including document lines, paths, prompts and
 messages—is rendered through `text::display_text`, which expands tabs and turns
 control characters into visible `^X` forms to prevent escape-sequence
 injection. Bare carriage returns are escaped too. OSC 52 clipboard writes are
-best-effort; the internal yank register always works. `SIGINT`, `SIGTERM` and
+best-effort; the internal yank register always works. Cleanup restores normal
+text attributes, the user's default cursor shape and cursor visibility, including
+on panic. `SIGINT`, `SIGTERM` and
 `SIGHUP` set a flag checked by the poll loop rather than performing cleanup in
 the signal handler.
 

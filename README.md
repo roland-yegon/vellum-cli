@@ -6,8 +6,9 @@ small dependency tree, fast startup, no runtime framework, and no background
 services.
 
 It supports UTF-8 text, grapheme-correct cursor movement, Unicode display
-widths, LF/CRLF files, undo/redo, search and substitution, visual selections,
-sensible syntax highlighting for common languages, and atomic file saving.
+widths, auto-closing pairs, automatic indentation, LF/CRLF files, undo/redo,
+search and substitution, visual selections, sensible syntax highlighting for
+common languages, and atomic file saving.
 
 ## Contents
 
@@ -87,7 +88,8 @@ File paths are kept as operating-system strings, so Linux filenames containing
 non-UTF-8 bytes open and save without being rewritten.
 
 Vellum uses the alternate screen and restores the terminal on normal exit,
-signals (`SIGINT`, `SIGTERM`, `SIGHUP`) and panics. Bracketed paste is
+signals (`SIGINT`, `SIGTERM`, `SIGHUP`) and panics, including the cursor shape.
+Bracketed paste is
 mode-aware: it edits the active prompt in Prompt mode, inserts one undoable
 change in Insert mode, follows `p` semantics in Normal mode, and replaces the
 selection in Visual mode. Clipboard writes use OSC 52 when the terminal
@@ -147,11 +149,31 @@ Arrow keys, Home/End, Page Up/Down work in every mode.
 | --- | --- | --- |
 | Insert | `Esc`, `Ctrl-c` | Leave Insert mode |
 | Insert | `Enter`, `Backspace`, `Delete`, `Tab` | Newline, delete backwards, delete forwards, tab |
+| Insert | `(`, `[`, `{`, `"`, `'` | Auto-close a pair and leave the cursor inside |
 | Visual | motions | Extend the selection |
 | Visual | `d`, `x` | Delete selection |
 | Visual | `c`, `s` | Change selection |
 | Visual | `y` | Yank selection |
 | Visual | `r<char>` | Replace every character in the selection |
+
+#### Pairs and indentation
+
+Typing `(`, `[`, `{`, `"` or `'` inserts the matching character and leaves the
+cursor between the pair. Typing an existing closer steps over it instead of
+duplicating it, and `Backspace` between an empty pair removes both characters.
+Quotes are not paired inside ordinary words. Pasted text and active selections
+are never wrapped.
+
+When `auto_indent` is enabled, `Enter` carries the current line's indentation
+and adds one level after `{`, `(` or `[`. A closing bracket on an otherwise
+blank indented line removes one level before insertion, and `Backspace` in
+leading whitespace removes one level. Generated indentation follows the
+existing tabs-or-spaces style; new indentation uses tabs unless `expand_tabs`
+is true, in which case it uses spaces of width `tab_width`.
+
+The editor draws a reverse-video block at the logical cursor position, including
+empty lines, end of line, tabs and horizontally scrolled text. The real terminal
+cursor is hidden while editing and restored to the user's default shape on exit.
 
 ### Prompt mode
 
@@ -205,7 +227,8 @@ highlight = true
 
 [editing]
 expand_tabs = false
-auto_indent = false
+auto_indent = true
+auto_close_pairs = true
 default_line_ending = "lf"   # lf, crlf or none
 
 [file]

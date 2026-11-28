@@ -6,7 +6,7 @@ use crossterm::event::KeyEvent;
 
 use crate::{
     config::{Config, theme::Theme},
-    editor::{self, Buffer, Editor, Pos, Selection, text},
+    editor::{self, Buffer, Editor, Pos, Selection, rules, text},
     file::{self, FileError, SaveOptions},
     input::{
         Action, Command, Direction, InsertAt, KeyBindings, KeyResult, Mode, Motion, Operator,
@@ -114,6 +114,15 @@ impl App {
 
     pub fn config(&self) -> &Config {
         &self.config
+    }
+
+    fn edit_settings(&self) -> rules::EditSettings {
+        rules::EditSettings::new(
+            self.config.editing.auto_close_pairs,
+            self.config.editing.auto_indent,
+            self.config.editing.expand_tabs,
+            self.config.tab_width,
+        )
     }
 
     pub fn theme(&self) -> Theme {
@@ -576,27 +585,61 @@ impl App {
     }
 
     fn insert_char(&mut self, ch: char) {
-        if !matches!(self.mode, Mode::Insert) {
+        let in_insert = matches!(self.mode, Mode::Insert);
+        if !in_insert {
             self.editor.begin_change();
         }
-        let pos = self.editor.pos();
-        if ch == '\t' && self.config.editing.expand_tabs {
-            let col = text::display_col_at_with_tab(
-                self.editor.buffer().line_text(pos.line),
-                pos.col,
-                self.config.tab_width,
-            );
-            let width = self.config.tab_width;
-            let spaces = " ".repeat(width - col % width);
-            self.editor.insert_text(pos, &spaces);
-            let end = self.end_pos_after_insert(pos, &spaces);
-            self.editor.cursor_mut().pos = end;
-        } else {
-            let value = ch.to_string();
-            self.editor.insert_text(pos, &value);
-            self.editor.cursor_mut().pos = self.end_pos_after_insert(pos, &value);
+        let settings = self.edit_settings();
+        let mut pos = self.editor.pos();
+        let has_selection = self.editor.selection().is_some();
+
+        // A closing bracket on a blank indented line closes the block before
+        // it is inserted, matching the indentation added after an opener.
+        if settings.auto_indent && rules::is_bracket_closer(ch) && !has_selection && pos.col > 0 {
+            let line = self.editor.buffer().line_text(pos.line).to_owned();
+            let prefix = &line[..pos.col.min(line.len())];
+            if rules::is_indent_only(prefix) {
+                let start = rules::dedent_len(prefix, settings);
+                if start < pos.col {
+                    self.editor.delete_text(Pos::new(pos.line, start), pos);
+                    pos = Pos::new(pos.line, start);
+                    self.editor.cursor_mut().pos = pos;
+                }
+            }
         }
-        if !matches!(self.mode, Mode::Insert) {
+
+        let line = self.editor.buffer().line_text(pos.line).to_owned();
+        if !has_selection && rules::should_skip_closing(ch, &line, pos.col, settings) {
+            pos.col = text::next_grapheme(&line, pos.col);
+            self.editor.cursor_mut().pos = pos;
+            self.insert_typed = true;
+            if !in_insert {
+                self.editor.commit_change();
+            }
+            return;
+        }
+
+        let mut pair_opener_len = 0;
+        let value = if !has_selection && rules::should_auto_pair(ch, &line, pos.col, settings) {
+            pair_opener_len = ch.len_utf8();
+            match rules::closing_pair(ch) {
+                Some(close) => format!("{ch}{close}"),
+                None => ch.to_string(),
+            }
+        } else if ch == '\t' && settings.expand_tabs {
+            let col = text::display_col_at_with_tab(&line, pos.col, settings.tab_width);
+            let spaces = settings.tab_width - col % settings.tab_width;
+            " ".repeat(spaces)
+        } else {
+            ch.to_string()
+        };
+        self.editor.insert_text(pos, &value);
+        self.editor.cursor_mut().pos = if pair_opener_len > 0 {
+            Pos::new(pos.line, pos.col + pair_opener_len)
+        } else {
+            self.end_pos_after_insert(pos, &value)
+        };
+        if !in_insert {
             self.editor.commit_change();
         }
         self.insert_typed = true;
@@ -604,12 +647,16 @@ impl App {
 
     fn insert_newline(&mut self) {
         let pos = self.editor.pos();
-        let indent = if self.config.editing.auto_indent {
-            let line = self.editor.buffer().line_text(pos.line);
-            line[..pos.col.min(line.len())]
-                .chars()
-                .take_while(|c| c.is_whitespace())
-                .collect::<String>()
+        let settings = self.edit_settings();
+        let indent = if settings.auto_indent {
+            let line = self.editor.buffer().line_text(pos.line).to_owned();
+            let base = rules::leading_whitespace(&line).to_owned();
+            let before_cursor = &line[..pos.col.min(line.len())];
+            if rules::opened_block_before_cursor(before_cursor) {
+                rules::next_indent(&base, settings)
+            } else {
+                base
+            }
         } else {
             String::new()
         };
@@ -634,10 +681,41 @@ impl App {
     }
 
     fn backspace(&mut self) {
-        let pos = self.editor.pos();
-        if !matches!(self.mode, Mode::Insert) {
+        let in_insert = matches!(self.mode, Mode::Insert);
+        if !in_insert {
             self.editor.begin_change();
         }
+        let settings = self.edit_settings();
+        let pos = self.editor.pos();
+        let has_selection = self.editor.selection().is_some();
+
+        if !has_selection && pos.col > 0 {
+            let line = self.editor.buffer().line_text(pos.line).to_owned();
+            if let Some((start, end)) = rules::pair_span(&line, pos.col, settings) {
+                self.editor
+                    .delete_text(Pos::new(pos.line, start), Pos::new(pos.line, end));
+                self.editor.cursor_mut().pos = Pos::new(pos.line, start);
+                if !in_insert {
+                    self.editor.commit_change();
+                }
+                return;
+            }
+            if settings.auto_indent {
+                let prefix = &line[..pos.col.min(line.len())];
+                if rules::is_indent_only(prefix) {
+                    let start = rules::dedent_len(prefix, settings);
+                    if start < pos.col {
+                        self.editor.delete_text(Pos::new(pos.line, start), pos);
+                        self.editor.cursor_mut().pos = Pos::new(pos.line, start);
+                        if !in_insert {
+                            self.editor.commit_change();
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+
         if pos.col > 0 {
             let line = self.editor.buffer().line_text(pos.line);
             let start = text::prev_grapheme(line, pos.col);
@@ -648,7 +726,7 @@ impl App {
             self.editor.delete_text(start, Pos::new(pos.line, 0));
             self.editor.cursor_mut().pos = start;
         }
-        if !matches!(self.mode, Mode::Insert) {
+        if !in_insert {
             self.editor.commit_change();
         }
     }

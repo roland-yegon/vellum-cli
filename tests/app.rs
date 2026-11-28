@@ -11,12 +11,16 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use vellum::{
     app::App,
     config::Config,
-    editor::{Buffer, Pos},
+    editor::{Buffer, Pos, SelectionKind},
     input::{Action, Command as EditorCommand, InsertAt, Mode, Motion, Operator, PromptKind},
 };
 
 fn app(text: &str) -> App {
     App::new(Config::default(), Buffer::from_text(text))
+}
+
+fn app_with_config(config: Config, text: &str) -> App {
+    App::new(config, Buffer::from_text(text))
 }
 
 fn key(c: char) -> KeyEvent {
@@ -69,6 +73,132 @@ fn insert_undo_redo_and_dot_repeat() {
 
     app.handle_key(key('.'));
     assert_eq!(app.buffer().text(), "hélloo");
+}
+
+#[test]
+fn typed_pairs_keep_the_cursor_between_them_and_backspace_removes_both() {
+    for (open, close) in [('(', ')'), ('[', ']'), ('{', '}'), ('"', '"'), ('\'', '\'')] {
+        let mut app = app("");
+        app.execute(Action::InsertChar(open));
+        assert_eq!(app.buffer().text(), format!("{open}{close}"));
+        assert_eq!(app.editor().pos(), Pos::new(0, 1));
+
+        app.execute(Action::Backspace);
+        assert_eq!(app.buffer().text(), "");
+        assert_eq!(app.editor().pos(), Pos::new(0, 0));
+    }
+}
+
+#[test]
+fn typing_a_closer_steps_over_an_existing_closer() {
+    let mut app = app("()");
+    app.execute(Action::Motion(Motion::Right, 1));
+    app.execute(Action::InsertChar(')'));
+    assert_eq!(app.buffer().text(), "()");
+    assert_eq!(app.editor().pos(), Pos::new(0, 2));
+}
+
+#[test]
+fn quotes_are_not_auto_closed_inside_words() {
+    let mut app = app("dont");
+    app.execute(Action::Motion(Motion::Right, 1));
+    app.execute(Action::InsertChar('\''));
+    assert_eq!(app.buffer().text(), "d'ont");
+    assert_eq!(app.editor().pos(), Pos::new(0, 2));
+}
+
+#[test]
+fn auto_pairs_are_undoable_but_paste_and_selections_are_not_wrapped() {
+    let mut paired = app("");
+    paired.execute(Action::InsertChar('('));
+    paired.execute(Action::Undo);
+    assert_eq!(paired.buffer().text(), "");
+    paired.execute(Action::Redo);
+    assert_eq!(paired.buffer().text(), "()");
+
+    let mut pasted = app("");
+    pasted.handle_paste("(");
+    assert_eq!(pasted.buffer().text(), "(");
+
+    let mut visual = app("ab");
+    visual.execute(Action::EnterVisual(SelectionKind::Char));
+    visual.execute(Action::InsertChar('('));
+    assert_eq!(visual.buffer().text(), "(ab");
+}
+
+#[test]
+fn enter_carries_indentation_and_opens_a_level_after_brackets() {
+    let mut config = Config::default();
+    config.editing.expand_tabs = true;
+
+    let mut spaces = app_with_config(config.clone(), "    if x {");
+    spaces.execute(Action::Motion(Motion::LineEnd, 1));
+    spaces.execute(Action::InsertNewline);
+    assert_eq!(spaces.buffer().line_text(0), "    if x {");
+    assert_eq!(spaces.buffer().line_text(1), "        ");
+
+    for text in ["    call(", "    values["] {
+        let mut app = app_with_config(config.clone(), text);
+        app.execute(Action::Motion(Motion::LineEnd, 1));
+        app.execute(Action::InsertNewline);
+        assert_eq!(app.buffer().line_text(1), "        ", "{text:?}");
+    }
+
+    let mut tabbed = app("if x {");
+    tabbed.execute(Action::Motion(Motion::LineEnd, 1));
+    tabbed.execute(Action::InsertNewline);
+    assert_eq!(tabbed.buffer().line_text(1), "\t");
+}
+
+#[test]
+fn closing_brackets_dedent_blank_lines_before_insertion() {
+    let mut config = Config::default();
+    config.editing.expand_tabs = true;
+
+    let mut inserted = app_with_config(config.clone(), "if x {\n    ");
+    inserted.execute(Action::Motion(Motion::Down, 1));
+    inserted.execute(Action::Motion(Motion::LineEnd, 1));
+    inserted.execute(Action::InsertChar('}'));
+    assert_eq!(inserted.buffer().line_text(1), "}");
+    assert_eq!(inserted.editor().pos(), Pos::new(1, 1));
+
+    let mut skipped = app_with_config(config, "if x {\n    }");
+    skipped.execute(Action::Motion(Motion::Down, 1));
+    for _ in 0..4 {
+        skipped.execute(Action::Motion(Motion::Right, 1));
+    }
+    skipped.execute(Action::InsertChar('}'));
+    assert_eq!(skipped.buffer().line_text(1), "}");
+    assert_eq!(skipped.editor().pos(), Pos::new(1, 1));
+}
+
+#[test]
+fn backspace_in_leading_whitespace_removes_one_indent_level() {
+    let mut config = Config::default();
+    config.editing.expand_tabs = true;
+    let mut app = app_with_config(config, "        value");
+    for _ in 0..8 {
+        app.execute(Action::Motion(Motion::Right, 1));
+    }
+    app.execute(Action::Backspace);
+    assert_eq!(app.buffer().text(), "    value");
+    assert_eq!(app.editor().pos(), Pos::new(0, 4));
+    app.execute(Action::Backspace);
+    assert_eq!(app.buffer().text(), "value");
+    assert_eq!(app.editor().pos(), Pos::new(0, 0));
+}
+
+#[test]
+fn editing_can_opt_out_of_pairs_and_indentation() {
+    let mut config = Config::default();
+    config.editing.auto_close_pairs = false;
+    config.editing.auto_indent = false;
+    let mut app = app_with_config(config, "    ");
+    app.execute(Action::Motion(Motion::LineEnd, 1));
+    app.execute(Action::InsertNewline);
+    assert_eq!(app.buffer().line_text(1), "");
+    app.execute(Action::InsertChar('('));
+    assert_eq!(app.buffer().line_text(1), "(");
 }
 
 #[test]

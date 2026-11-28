@@ -22,6 +22,10 @@ Bracketed paste is mode-aware: it edits the active prompt, inserts one undoable
 change in Insert mode, follows the
 .B p
 command in Normal mode, and replaces the selection in Visual mode.
+.PP
+Typed brackets and quotes auto-close, with indentation carried across newlines
+and adjusted around block delimiters. The logical cursor is drawn as a
+reverse-video block; the terminal's own cursor shape is restored on exit.
 .SH OPTIONS
 .TP
 .BR \-h ", " \-\-help
