@@ -73,7 +73,9 @@ replace the selection through the same transaction mechanism. Undo/redo splice
 stored line slices back and clamp the cursor to the restored buffer.
 
 `App::execute` records mutating actions for dot repeat. Replay uses the current
-cursor position, which is why cursor-relative motions are re-evaluated.
+cursor position, which is why cursor-relative motions are re-evaluated; it also
+invalidates edit highlighting and resets the `n`/`N` search continuation. Counts
+saturate on overflow and line-wise motions/operators clamp to the document end.
 
 ## Input and commands
 
@@ -82,8 +84,9 @@ counts, operators, replacement and `g`-prefixed sequences. Key bindings can be
 overridden by named actions in the config file; unknown actions and key names
 are ignored with a warning.
 
-Prompts handle `:`, `/`, `?` and Save As, with Up/Down history browsing. The
-command parser accepts `:q`, `:q!`, `:w`, `:w PATH`, `:wq`, `:x`, `:e PATH`,
+Prompts handle `:`, `/`, `?` and Save As, with Up/Down history browsing and
+grapheme-aware insertion, deletion and cursor motion. The command parser accepts
+`:q`, `:q!`, `:w`, `:w PATH`, `:wq`, `:x`, `:e PATH`,
 `:noh`, `:copy`, substitution forms and `:help`. `:help` opens a compact modal
 overlay; any key closes it.
 
@@ -154,8 +157,9 @@ the signal handler.
 
 ## Configuration and themes
 
-Configuration is TOML from `$XDG_CONFIG_HOME/vellum/config.toml` or
-`~/.config/vellum/config.toml`. A genuinely missing file uses defaults, while
+Configuration is TOML from an absolute `$XDG_CONFIG_HOME/vellum/config.toml` or
+absolute `$HOME/.config/vellum/config.toml`; relative environment values are
+ignored. A genuinely missing file uses defaults, while
 filesystem, parse and validation errors are reported to the user. Validation
 rejects invalid tab widths, history limits, themes, line endings and empty key
 bindings. Themes are built-in (`dark`, `light`, `ansi`); unknown themes fall

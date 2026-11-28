@@ -147,8 +147,10 @@ fn map_normal(key: KeyEvent, pending: &mut Pending) -> KeyResult {
     if let Some(c) = is_plain_char(key) {
         if c.is_ascii_digit() {
             if c != '0' || pending.count > 0 {
-                pending.count =
-                    pending.count.saturating_mul(10) + (c.to_digit(10).unwrap_or(0) as usize);
+                pending.count = pending
+                    .count
+                    .saturating_mul(10)
+                    .saturating_add(c.to_digit(10).unwrap_or(0) as usize);
             }
             return KeyResult::None;
         }
@@ -321,7 +323,10 @@ fn map_visual(key: KeyEvent, pending: &mut Pending) -> KeyResult {
         return KeyResult::None;
     };
     if c.is_ascii_digit() {
-        pending.count = pending.count.saturating_mul(10) + (c.to_digit(10).unwrap_or(0) as usize);
+        pending.count = pending
+            .count
+            .saturating_mul(10)
+            .saturating_add(c.to_digit(10).unwrap_or(0) as usize);
         return KeyResult::None;
     }
     if pending.g_pending {
@@ -426,6 +431,28 @@ mod tests {
             ),
             KeyResult::action(Action::ExitInsert)
         );
+    }
+
+    #[test]
+    fn huge_counts_saturate_without_overflow() {
+        let bindings = KeyBindings::default();
+        let digits = "99999999999999999999";
+        let mut normal = Pending::default();
+        for digit in digits.chars() {
+            map_key(Mode::Normal, key(digit), &mut normal, &bindings);
+        }
+        assert_eq!(normal.count, usize::MAX);
+
+        let mut visual = Pending::default();
+        for digit in digits.chars() {
+            map_key(
+                Mode::Visual(SelectionKind::Char),
+                key(digit),
+                &mut visual,
+                &bindings,
+            );
+        }
+        assert_eq!(visual.count, usize::MAX);
     }
 
     #[test]

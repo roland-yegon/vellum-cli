@@ -14,6 +14,14 @@ follow semantic versioning.
 
 ### Fixed
 
+- Dot repeat now invalidates edit highlighting and clears the `n`/`N` search
+  continuation after a repeated mutation.
+- Prompt insertion, deletion and cursor motion treat grapheme clusters as
+  single characters.
+- Oversized counts saturate instead of overflowing, and line-wise motions and
+  operators clamp to the document end.
+- Relative `XDG_CONFIG_HOME` and `HOME` values are ignored, so configuration is
+  not loaded from an unintended working directory.
 - Status lines, messages and prompts now escape control characters, so
   filenames or command text cannot inject terminal sequences. Long prompts
   scroll horizontally and all dynamic rows are truncated by display cells.

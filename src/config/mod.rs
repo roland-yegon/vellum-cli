@@ -166,11 +166,17 @@ impl Config {
 pub fn config_dir() -> PathBuf {
     if let Some(dir) = env::var_os("XDG_CONFIG_HOME") {
         if !dir.is_empty() {
-            return PathBuf::from(dir).join("vellum");
+            let dir = PathBuf::from(dir);
+            if dir.is_absolute() {
+                return dir.join("vellum");
+            }
         }
     }
     if let Some(home) = env::var_os("HOME") {
-        return PathBuf::from(home).join(".config").join("vellum");
+        let home = PathBuf::from(home);
+        if home.is_absolute() {
+            return home.join(".config").join("vellum");
+        }
     }
     PathBuf::from(".vellum")
 }
@@ -203,9 +209,40 @@ pub fn load(path: Option<&Path>) -> Result<Config, ConfigError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::{
+        ffi::{OsStr, OsString},
+        sync::{
+            Mutex,
+            atomic::{AtomicUsize, Ordering},
+        },
+    };
 
     static DIR_COUNTER: AtomicUsize = AtomicUsize::new(0);
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    struct EnvGuard {
+        key: &'static str,
+        previous: Option<OsString>,
+    }
+
+    impl EnvGuard {
+        fn set(key: &'static str, value: &OsStr) -> Self {
+            let previous = env::var_os(key);
+            unsafe { env::set_var(key, value) };
+            Self { key, previous }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            unsafe {
+                match &self.previous {
+                    Some(value) => env::set_var(self.key, value),
+                    None => env::remove_var(self.key),
+                }
+            }
+        }
+    }
 
     fn test_dir() -> PathBuf {
         let sequence = DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -305,6 +342,29 @@ mod tests {
 
         assert!(matches!(load(Some(&path)), Err(ConfigError::Read { .. })));
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn relative_config_environment_paths_are_ignored() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        let dir = test_dir();
+        let home = dir.join("home");
+        let xdg = dir.join("xdg");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&xdg).unwrap();
+
+        let _xdg_relative = EnvGuard::set("XDG_CONFIG_HOME", OsStr::new("relative/dir"));
+        let _home_absolute = EnvGuard::set("HOME", home.as_os_str());
+        assert_eq!(config_dir(), home.join(".config").join("vellum"));
+
+        let _xdg_absolute = EnvGuard::set("XDG_CONFIG_HOME", xdg.as_os_str());
+        let _home_relative = EnvGuard::set("HOME", OsStr::new("relative/home"));
+        assert_eq!(config_dir(), xdg.join("vellum"));
+
+        let _both_relative = EnvGuard::set("XDG_CONFIG_HOME", OsStr::new("relative/config"));
+        assert_eq!(config_dir(), PathBuf::from(".vellum"));
+
         fs::remove_dir_all(&dir).ok();
     }
 }

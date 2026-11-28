@@ -158,6 +158,11 @@ impl App {
         self.search.enabled && self.config.search.highlight && !self.search.query.is_empty()
     }
 
+    /// Position of the match that `n`/`N` will continue from.
+    pub fn current_match(&self) -> Option<Pos> {
+        self.search.current.map(|found| found.start)
+    }
+
     pub fn prompt(&self) -> Option<(&str, usize)> {
         self.prompt
             .as_ref()
@@ -276,6 +281,13 @@ impl App {
     pub fn execute(&mut self, action: Action) {
         let mutation = action.is_mutation();
         let repeat = matches!(action, Action::RepeatLastChange);
+        let repeated_mutation = if repeat {
+            self.last_change
+                .as_ref()
+                .is_some_and(|action| action.is_mutation())
+        } else {
+            false
+        };
         let remembered = action.clone();
         self.dispatch(action);
         if mutation && !repeat {
@@ -283,7 +295,7 @@ impl App {
             // are re-evaluated when it is replayed.
             self.last_change = Some(remembered);
         }
-        if mutation {
+        if mutation || repeated_mutation {
             let line = self.editor.pos().line;
             self.invalidate_edits(line);
             self.search.current = None;
@@ -425,7 +437,7 @@ impl App {
         let buffer = self.editor.buffer();
         let pos = self.editor.pos();
         let end = match motion {
-            Motion::Line => Pos::new(pos.line + count, 0),
+            Motion::Line => Pos::new(pos.line.saturating_add(count), 0),
             Motion::Left
             | Motion::Right
             | Motion::Word
@@ -804,7 +816,7 @@ impl App {
     fn prompt_char(&mut self, ch: char) {
         if let Some(prompt) = &mut self.prompt {
             let value = ch.to_string();
-            let byte = prompt.cursor.min(prompt.text.len());
+            let byte = text::snap_to_grapheme(&prompt.text, prompt.cursor);
             prompt.text.insert_str(byte, &value);
             prompt.cursor = byte + value.len();
             prompt.history_index = None;
@@ -828,7 +840,7 @@ impl App {
             return;
         }
         if let Some(prompt) = &mut self.prompt {
-            let byte = prompt.cursor.min(prompt.text.len());
+            let byte = text::snap_to_grapheme(&prompt.text, prompt.cursor);
             prompt.text.insert_str(byte, &value);
             prompt.cursor = byte + value.len();
             prompt.history_index = None;
@@ -839,11 +851,7 @@ impl App {
     fn prompt_backspace(&mut self) {
         if let Some(prompt) = &mut self.prompt {
             if prompt.cursor > 0 {
-                let text = &prompt.text[..prompt.cursor];
-                let start = text
-                    .chars()
-                    .next_back()
-                    .map_or(0, |c| prompt.cursor - c.len_utf8());
+                let start = text::prev_grapheme(&prompt.text, prompt.cursor);
                 prompt.text.drain(start..prompt.cursor);
                 prompt.cursor = start;
                 prompt.path_hint = None;
@@ -854,15 +862,9 @@ impl App {
     fn prompt_move(&mut self, direction: isize) {
         if let Some(prompt) = &mut self.prompt {
             if direction < 0 {
-                prompt.cursor = prompt.text[..prompt.cursor]
-                    .chars()
-                    .next_back()
-                    .map_or(0, |c| prompt.cursor - c.len_utf8());
+                prompt.cursor = text::prev_grapheme(&prompt.text, prompt.cursor);
             } else {
-                prompt.cursor = prompt.text[prompt.cursor..]
-                    .chars()
-                    .next()
-                    .map_or(prompt.text.len(), |c| prompt.cursor + c.len_utf8());
+                prompt.cursor = text::next_grapheme(&prompt.text, prompt.cursor);
             }
         }
     }

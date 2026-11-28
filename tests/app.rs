@@ -203,6 +203,42 @@ fn unchanged_save_as_prompt_preserves_non_utf8_paths() {
 }
 
 #[test]
+fn dot_repeat_clears_search_continuation() {
+    let mut app = app("aa");
+    app.execute(Action::InsertChar('x'));
+    prompt(&mut app, PromptKind::SearchForward, "a");
+    assert!(app.current_match().is_some());
+
+    app.execute(Action::RepeatLastChange);
+    assert_eq!(app.current_match(), None);
+}
+
+#[test]
+fn prompt_editing_is_grapheme_aware() {
+    let mut app = app("document");
+    app.execute(Action::Prompt(PromptKind::Command));
+    app.handle_paste("e\u{0301}");
+    assert_eq!(app.prompt(), Some(("e\u{0301}", 3)));
+    app.execute(Action::PromptLeft);
+    assert_eq!(app.prompt(), Some(("e\u{0301}", 0)));
+    app.execute(Action::PromptRight);
+    assert_eq!(app.prompt(), Some(("e\u{0301}", 3)));
+    app.execute(Action::PromptBackspace);
+    assert_eq!(app.prompt(), Some(("", 0)));
+}
+
+#[test]
+fn huge_motion_counts_clamp_to_the_document() {
+    let mut down = app("a\nb\nc");
+    down.execute(Action::Motion(Motion::Down, usize::MAX));
+    assert_eq!(down.editor().cursor().pos.line, 2);
+
+    let mut delete = app("a\nb\nc");
+    delete.execute(Action::Operator(Operator::Delete, Motion::Line, usize::MAX));
+    assert_eq!(delete.buffer().line_count(), 1);
+}
+
+#[test]
 fn quit_refuses_unsaved_changes_unless_forced() {
     let mut app = app("dirty");
     app.execute(Action::EnterInsert(InsertAt::LineEnd));
