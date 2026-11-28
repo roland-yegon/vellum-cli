@@ -1,0 +1,178 @@
+.TH VELLUM 1 "November 2026" "vellum 0.1.0" "User Commands"
+.SH NAME
+vellum \- lightweight modal terminal text editor
+.SH SYNOPSIS
+.B vellum
+.RI [ OPTIONS ]
+.RI [ FILE ]
+.SH DESCRIPTION
+.B Vellum
+is a modal text editor for the terminal. It opens
+.I FILE
+for editing, creating it on the first save when it does not exist. With no
+file argument, an unnamed empty buffer is opened.
+.PP
+Vellum uses the terminal alternate screen and restores the original terminal
+state on exit, on signals and on panic. It preserves UTF-8 text, grapheme
+boundaries, Unicode display widths, and each line's LF or CRLF ending. Saves
+are atomic: a temporary file in the destination directory is synchronised and
+renamed over the target, leaving the original file untouched on failure.
+.SH OPTIONS
+.TP
+.BR \-h ", " \-\-help
+Print a short usage summary and exit.
+.TP
+.BR \-V ", " \-\-version
+Print the version and exit.
+.TP
+.BI \-\-config " PATH"
+Read configuration from
+.I PATH
+instead of the XDG default location.
+.SH MODES
+.TP
+.B Normal
+Navigation, operators, undo/redo, and prompts. Counts may precede motions or
+operators, for example
+.B 10j
+or
+.BR 2dd .
+.TP
+.B Insert
+Text entry.
+.B Esc
+returns to Normal mode.
+.TP
+.B Visual
+Characterwise
+.RB ( v )
+or linewise
+.RB ( V )
+selection. Motions extend the selection;
+.BR d , " c", " y" " and " r
+delete, change, yank or replace it.
+.TP
+.B Prompt
+Command line
+.RB ( : ),
+forward or backward search
+.RB ( / " or " ?),
+or Save As.
+.B Enter
+accepts,
+.B Esc
+cancels, and arrow keys navigate or browse history.
+.SH KEYS
+.TP
+.BR h ", " j ", " k ", " l
+Move left, down, up, right.
+.TP
+.BR w ", " b ", " e
+Move to the next word, previous word or end of word.
+.TP
+.BR 0 ", " ^ ", " $
+Move to the line start, first non-blank character or line end.
+.TP
+.BR gg ", " G
+Move to the document start or end.
+.TP
+.BR i ", " I ", " a ", " A
+Enter Insert mode before the cursor, at the first non-blank character, after
+the cursor, or at the line end.
+.TP
+.BR o ", " O
+Open a new line below or above.
+.TP
+.BR d ", " c ", " y
+Delete, change or yank with a motion; doubled, the operator acts on a line.
+.TP
+.BR x ", " X ", " D ", " C ", " s
+Delete a character, delete the previous character, delete to end of line,
+change to end of line, or substitute a character.
+.TP
+.BR r CHARACTER
+Replace the character under the cursor.
+.TP
+.BR p ", " P
+Paste after or before the cursor from the yank register.
+.TP
+.BR u ", " Ctrl\-r
+Undo or redo.
+.TP
+.B .
+Repeat the last text change.
+.TP
+.BR / ", " ? ", " n ", " N
+Search forward, backward, repeat forward, repeat backward. Search wraps.
+.TP
+.BR Ctrl\-s ", " Ctrl\-h
+Save the buffer; clear search highlighting.
+.SH COMMANDS
+Commands are entered at the
+.B :
+prompt.
+.TP
+.BR :q ", " :q!
+Quit; the exclamation mark discards unsaved changes.
+.TP
+.BR :w " [" FILE "]"
+Save, optionally to a different path.
+.TP
+.BR :wq ", " :x
+Save and quit.
+.TP
+.BI :e " FILE"
+Open another file when the current buffer has no unsaved changes.
+.TP
+.BI :s/ old / new /[g]
+Substitute on the current line. The
+.B g
+flag replaces every match on the line.
+.TP
+.BI :%s/ old / new /[g]
+Substitute on every line.
+.TP
+.BR :noh ", " :nohlsearch
+Clear search highlighting.
+.TP
+.BR :copy ", " :yankclip
+Send the yank register to the terminal clipboard.
+.PP
+Search and substitution use literal strings, not regular expressions.
+.SH CONFIGURATION
+Configuration is read from
+.IR $XDG_CONFIG_HOME/vellum/config.toml ,
+or from
+.I ~/.config/vellum/config.toml
+when
+.B XDG_CONFIG_HOME
+is unset. Built-in defaults are used when the file is absent. The configuration
+sets tab width, line numbers, syntax highlighting, theme, history size, search
+behaviour, editing behaviour, save behaviour, and named-key overrides. See
+.I docs/config.example.toml
+in the source distribution for every option.
+.SH ENVIRONMENT
+.TP
+.B XDG_CONFIG_HOME
+Base directory for the configuration file.
+.TP
+.B VELLUM_DEBUG
+When set to a non-empty value, diagnostics are written to standard error.
+.SH FILES
+.TP
+.I ~/.config/vellum/config.toml
+User configuration file.
+.SH EXIT STATUS
+.TP
+.B 0
+Successful exit.
+.TP
+.B 1
+Startup or terminal error.
+.SH SEE ALSO
+.BR vim (1),
+.BR nano (1)
+.SH AUTHOR
+Roland Yegon <rolandyegon@gmail.com>
+.SH LICENSE
+GPL-2.0-only.

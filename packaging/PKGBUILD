@@ -1,0 +1,23 @@
+# Maintainer: Roland Yegon <rolandyegon@gmail.com>
+pkgname=vellum
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Lightweight modal terminal text editor written in Rust"
+arch=('x86_64')
+url="https://github.com/roland-yegon/vellum-cli"
+license=('GPL-2.0-only')
+depends=('glibc')
+makedepends=()
+source=("vellum-${pkgver}-x86_64-unknown-linux-gnu.tar.gz::${url}/releases/download/v${pkgver}/vellum-${pkgver}-x86_64-unknown-linux-gnu.tar.gz")
+sha256sums=('236ed366322b3bc16d67f69e42bbc5d5bd91c7a80e5debde6eec8769a76a2c71')
+
+package() {
+    cd "${srcdir}/vellum-${pkgver}-x86_64-unknown-linux-gnu"
+
+    install -Dm755 vellum "${pkgdir}/usr/bin/vellum"
+    install -Dm644 vellum.1 "${pkgdir}/usr/share/man/man1/vellum.1"
+    install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/vellum/LICENSE"
+    install -Dm644 README.md "${pkgdir}/usr/share/doc/vellum/README.md"
+    install -Dm644 CHANGELOG.md "${pkgdir}/usr/share/doc/vellum/CHANGELOG.md"
+    install -Dm644 config.example.toml "${pkgdir}/usr/share/doc/vellum/config.example.toml"
+}
