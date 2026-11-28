@@ -5,6 +5,7 @@
 //! the original file untouched.
 
 use std::{
+    ffi::OsString,
     fs::{self, File, OpenOptions},
     io::{self, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
@@ -86,10 +87,9 @@ where
         });
     }
 
-    // The temporary file is private while it is being written. The exact
-    // target mode (including special bits) is applied afterwards, because
-    // `OpenOptions::mode` alone would be masked by the process umask. New
-    // files keep the umask-derived 0o666 default.
+    // Temporary files are private while their contents are incomplete. The
+    // final mode is applied only after writing: existing targets reuse their
+    // exact mode (including special bits), while new targets use the umask.
     let existing_mode = match fs::metadata(&target) {
         Ok(metadata) => Some(metadata.permissions().mode() & 0o7777),
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
@@ -163,25 +163,65 @@ fn resolve_target(path: &Path) -> Result<PathBuf, FileError> {
 }
 
 fn make_backup(target: &Path) -> Result<(), FileError> {
-    let name = target
+    let mut name = target
         .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "vellum".to_owned());
-    let backup = target.with_file_name(format!("{name}~"));
-    fs::copy(target, &backup).map_err(|error| FileError::Save {
+        .map(|name| name.to_os_string())
+        .unwrap_or_else(|| OsString::from("vellum"));
+    name.push("~");
+    let backup = target.with_file_name(name);
+    let parent = backup
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let contents = fs::read(target).map_err(|error| FileError::Save {
         path: target.to_path_buf(),
         message: format!("backup failed: {error}"),
     })?;
-    let permissions = fs::metadata(target)
+    let mode = fs::metadata(target)
         .map_err(|error| FileError::Save {
             path: target.to_path_buf(),
             message: error.to_string(),
         })?
-        .permissions();
-    fs::set_permissions(&backup, permissions).map_err(|error| FileError::Save {
-        path: backup,
-        message: format!("backup permissions failed: {error}"),
-    })
+        .permissions()
+        .mode()
+        & 0o7777;
+
+    // Write through a temp file and rename it over the backup name. This
+    // replaces symlinks and hard links instead of following or truncating them,
+    // and keeps the backup private until its contents are complete.
+    let temp = write_temp(&backup, parent, Some(mode), &mut |file: &mut dyn Write| {
+        file.write_all(&contents)
+            .and_then(|()| file.flush())
+            .map_err(|error| FileError::Save {
+                path: backup.clone(),
+                message: format!("backup write failed: {error}"),
+            })
+    })?;
+    if let Err(error) = fs::rename(&temp, &backup) {
+        let _ = fs::remove_file(&temp);
+        return Err(FileError::Save {
+            path: backup,
+            message: format!("backup rename failed: {error}"),
+        });
+    }
+    Ok(())
+}
+
+/// Mode for a newly created file: `0o666` filtered by the process umask.
+fn new_file_mode(target: &Path) -> Result<u32, FileError> {
+    let status = fs::read_to_string("/proc/self/status").map_err(|error| FileError::Save {
+        path: target.to_path_buf(),
+        message: format!("cannot read process umask: {error}"),
+    })?;
+    let umask = status
+        .lines()
+        .find_map(|line| line.strip_prefix("Umask:").map(str::trim))
+        .and_then(|value| u32::from_str_radix(value, 8).ok())
+        .ok_or_else(|| FileError::Save {
+            path: target.to_path_buf(),
+            message: "cannot parse process umask".to_owned(),
+        })?;
+    Ok(0o666 & !umask)
 }
 
 static TEMP_COUNTER: AtomicUsize = AtomicUsize::new(0);
@@ -195,21 +235,18 @@ fn write_temp<F>(
 where
     F: FnMut(&mut dyn Write) -> Result<(), FileError>,
 {
+    let final_mode = match existing_mode {
+        Some(mode) => mode,
+        None => new_file_mode(target)?,
+    };
     for attempt in 0..64 {
         let sequence = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
         let name = format!(".vellum-{}-{}-{attempt}.tmp", std::process::id(), sequence);
         let temp = parent.join(name);
-        // Keep the temporary file private while its contents are incomplete.
-        // New files are left umask-derived.
-        let create_mode = if existing_mode.is_some() {
-            0o600
-        } else {
-            0o666
-        };
         let mut file = match OpenOptions::new()
             .write(true)
             .create_new(true)
-            .mode(create_mode)
+            .mode(0o600)
             .open(&temp)
         {
             Ok(file) => file,
@@ -229,15 +266,13 @@ where
         // Apply the final mode only after all bytes have been written and
         // flushed. Writing after a chmod can clear setuid/setgid bits on some
         // systems and can expose partially written data with a permissive mode.
-        if let Some(mode) = existing_mode {
-            if let Err(error) = file.set_permissions(fs::Permissions::from_mode(mode)) {
-                drop(file);
-                let _ = fs::remove_file(&temp);
-                return Err(FileError::Save {
-                    path: target.to_path_buf(),
-                    message: format!("cannot set temporary file permissions: {error}"),
-                });
-            }
+        if let Err(error) = file.set_permissions(fs::Permissions::from_mode(final_mode)) {
+            drop(file);
+            let _ = fs::remove_file(&temp);
+            return Err(FileError::Save {
+                path: target.to_path_buf(),
+                message: format!("cannot set temporary file permissions: {error}"),
+            });
         }
         if let Err(error) = file.sync_all() {
             drop(file);
@@ -272,7 +307,10 @@ fn write_contents<W: Write + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Mutex, atomic::AtomicUsize};
+    use std::{
+        os::unix::{ffi::OsStringExt, fs::symlink},
+        sync::{Mutex, atomic::AtomicUsize},
+    };
 
     static DIR_COUNTER: AtomicUsize = AtomicUsize::new(0);
     // `umask` is process-wide: serialise the tests that change it.
@@ -390,6 +428,82 @@ mod tests {
         .unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"changed");
         assert_eq!(fs::read(dir.join("notes.txt~")).unwrap(), b"original");
+    }
+
+    #[test]
+    fn backup_name_preserves_non_utf8_filename_bytes() {
+        let dir = TestDir::new();
+        let raw_name = OsString::from_vec(b"vellum-\xff-name.txt".to_vec());
+        let path = dir.0.join(&raw_name);
+        fs::write(&path, "original").unwrap();
+
+        save(
+            &Buffer::from_text("changed"),
+            &path,
+            &SaveOptions {
+                atomic: true,
+                backup: true,
+            },
+        )
+        .unwrap();
+
+        let mut backup_name = raw_name;
+        backup_name.push("~");
+        assert_eq!(fs::read(dir.0.join(backup_name)).unwrap(), b"original");
+        assert_eq!(fs::read(&path).unwrap(), b"changed");
+    }
+
+    #[test]
+    fn backup_does_not_follow_a_symlink() {
+        let dir = TestDir::new();
+        let path = dir.join("notes.txt");
+        let victim = dir.join("victim.txt");
+        let backup = dir.join("notes.txt~");
+        fs::write(&path, "original").unwrap();
+        fs::write(&victim, "do not touch").unwrap();
+        symlink(&victim, &backup).unwrap();
+
+        save(
+            &Buffer::from_text("changed"),
+            &path,
+            &SaveOptions {
+                atomic: true,
+                backup: true,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(fs::read(&victim).unwrap(), b"do not touch");
+        assert!(
+            !fs::symlink_metadata(&backup)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(fs::read(&backup).unwrap(), b"original");
+        assert_eq!(fs::read(&path).unwrap(), b"changed");
+    }
+
+    #[test]
+    fn backup_does_not_truncate_a_hard_linked_target() {
+        let dir = TestDir::new();
+        let path = dir.join("notes.txt");
+        let backup = dir.join("notes.txt~");
+        fs::write(&path, "original").unwrap();
+        fs::hard_link(&path, &backup).unwrap();
+
+        save(
+            &Buffer::from_text("changed"),
+            &path,
+            &SaveOptions {
+                atomic: true,
+                backup: true,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(fs::read(&path).unwrap(), b"changed");
+        assert_eq!(fs::read(&backup).unwrap(), b"original");
     }
 
     #[test]
@@ -513,6 +627,37 @@ mod tests {
         assert_eq!(
             fs::metadata(&path).unwrap().permissions().mode() & 0o7777,
             0o755
+        );
+        assert!(temp_files(&dir).is_empty());
+    }
+
+    #[test]
+    fn new_temporary_file_is_private_while_writing() {
+        let _lock = UMASK_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        let dir = TestDir::new();
+        let path = dir.join("new.txt");
+        let _umask = UmaskGuard::set(0o027);
+        let mut checked = false;
+
+        save_with(&path, &SaveOptions::default(), |file| {
+            file.write_all(b"new").unwrap();
+            file.flush().unwrap();
+            let temps = temp_files(&dir);
+            assert_eq!(temps.len(), 1);
+            assert_eq!(
+                fs::metadata(&temps[0]).unwrap().permissions().mode() & 0o7777,
+                0o600
+            );
+            checked = true;
+            Ok(())
+        })
+        .unwrap();
+
+        assert!(checked);
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o640
         );
         assert!(temp_files(&dir).is_empty());
     }

@@ -102,15 +102,20 @@ transaction path, so it is undoable and preserves line endings.
 optionally writes `target~` backups and then saves atomically:
 
 1. Create a uniquely named temp file in the destination directory.
-2. Keep the temp file at `0o600` while it is incomplete; new targets use the
-   umask-derived `0o666` creation mode throughout.
+2. Keep every temp file at `0o600` while it is incomplete, including saves to
+   new paths.
 3. Write and flush the complete contents.
-4. For an existing target, apply its exact permissions with `set_permissions`
-   only after the write. `OpenOptions::mode` is not sufficient because the
-   umask would mask those bits, and writing after a chmod can clear special
+4. Apply the final permissions with `set_permissions` only after the write.
+   Existing targets reuse their exact mode (including special bits); new
+   targets use `0o666` filtered by the process umask. `OpenOptions::mode` alone
+   would be masked by the umask, and writing after a chmod can clear special
    bits or expose partial contents.
 5. `fsync` the temp file, then `rename` it over the target.
 6. Best-effort `fsync` the parent directory for rename durability.
+
+Backups use the same temp-and-rename path, preserve exact filename bytes, and
+replace existing backup names instead of following symlinks or truncating hard
+links.
 
 Any failure removes only the temp file and leaves the original intact.
 `atomic_save = false` writes directly to the target; existing permissions are

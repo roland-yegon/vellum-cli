@@ -14,6 +14,11 @@ follow semantic versioning.
 
 ### Fixed
 
+- Backups now preserve non-UTF-8 filename bytes and are written through a
+  private temporary file, so existing `name~` symlinks and hard links cannot be
+  followed or truncated.
+- Atomic saves to new paths now keep the temporary file at `0600` until its
+  contents are complete, then apply the umask-derived final mode.
 - Configuration loading now distinguishes missing files from filesystem and
   parse errors; unreadable configs are reported instead of silently ignored.
 - Atomic saves now write and flush the complete temp file before applying the
