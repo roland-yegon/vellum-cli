@@ -183,6 +183,25 @@ fn save_as_creates_file_and_clears_modified_flag() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn unchanged_save_as_prompt_preserves_non_utf8_paths() {
+    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+
+    let dir = temp_dir();
+    let path = dir.join(OsString::from_vec(b"vellum-\xff-name.txt".to_vec()));
+    let mut app = App::new(
+        Config::default(),
+        Buffer::from_text("raw").with_path(path.clone()),
+    );
+    app.execute(Action::Prompt(PromptKind::SaveAs));
+    app.execute(Action::PromptAccept);
+
+    assert_eq!(fs::read(&path).unwrap(), b"raw");
+    assert_eq!(app.buffer().path(), Some(path.as_path()));
+    fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn quit_refuses_unsaved_changes_unless_forced() {
     let mut app = app("dirty");

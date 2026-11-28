@@ -14,6 +14,8 @@ follow semantic versioning.
 
 ### Fixed
 
+- Command-line and Save As paths now retain their original `OsString` bytes,
+  so non-UTF-8 Linux filenames are no longer corrupted.
 - Bracketed paste is now mode-aware: prompts receive text without editing the
   document, Normal mode follows `p` semantics, and Visual mode replaces the
   selection. Insert-mode pastes remain one undoable change.

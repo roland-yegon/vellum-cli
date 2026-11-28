@@ -83,6 +83,9 @@ vellum notes.md              # open an existing file or create a new one
 vellum --config ./v.toml src/main.rs
 ```
 
+File paths are kept as operating-system strings, so Linux filenames containing
+non-UTF-8 bytes open and save without being rewritten.
+
 Vellum uses the alternate screen and restores the terminal on normal exit,
 signals (`SIGINT`, `SIGTERM`, `SIGHUP`) and panics. Bracketed paste is
 mode-aware: it edits the active prompt in Prompt mode, inserts one undoable

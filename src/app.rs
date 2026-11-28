@@ -24,6 +24,8 @@ struct PromptState {
     cursor: usize,
     history: Vec<String>,
     history_index: Option<usize>,
+    /// Original Save As path, reused when the lossy prompt text is unchanged.
+    path_hint: Option<PathBuf>,
 }
 
 impl PromptState {
@@ -776,12 +778,18 @@ impl App {
         }
         .clone();
         let cursor = text.len();
+        let path_hint = if kind == PromptKind::SaveAs {
+            self.editor.buffer().path().map(Path::to_path_buf)
+        } else {
+            None
+        };
         self.prompt = Some(PromptState {
             kind,
             text,
             cursor,
             history,
             history_index: None,
+            path_hint,
         });
         self.mode = Mode::Prompt(kind);
     }
@@ -793,6 +801,7 @@ impl App {
             prompt.text.insert_str(byte, &value);
             prompt.cursor = byte + value.len();
             prompt.history_index = None;
+            prompt.path_hint = None;
         }
     }
 
@@ -816,6 +825,7 @@ impl App {
             prompt.text.insert_str(byte, &value);
             prompt.cursor = byte + value.len();
             prompt.history_index = None;
+            prompt.path_hint = None;
         }
     }
 
@@ -829,6 +839,7 @@ impl App {
                     .map_or(0, |c| prompt.cursor - c.len_utf8());
                 prompt.text.drain(start..prompt.cursor);
                 prompt.cursor = start;
+                prompt.path_hint = None;
             }
         }
     }
@@ -860,6 +871,7 @@ impl App {
                 Some(index) => {
                     if index + 1 >= prompt.history.len() {
                         prompt.history_index = None;
+                        prompt.path_hint = None;
                         prompt.text.clear();
                         prompt.cursor = 0;
                         return;
@@ -871,6 +883,7 @@ impl App {
             prompt.history_index = Some(index);
             prompt.text = prompt.history[index].clone();
             prompt.cursor = prompt.text.len();
+            prompt.path_hint = None;
         }
     }
 
@@ -895,11 +908,15 @@ impl App {
                 self.start_search(&prompt.text, Direction::Backward);
             }
             PromptKind::SaveAs => {
-                let path = prompt.text.trim();
-                if path.is_empty() {
+                let entered = prompt.text.trim();
+                if entered.is_empty() {
                     self.messages.error("Filename cannot be empty");
                 } else {
-                    let _ = self.save_to(Path::new(path));
+                    let path = prompt
+                        .path_hint
+                        .filter(|original| original.to_string_lossy().trim() == entered)
+                        .unwrap_or_else(|| PathBuf::from(entered));
+                    let _ = self.save_to(&path);
                 }
             }
         }
