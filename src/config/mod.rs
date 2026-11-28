@@ -183,13 +183,15 @@ pub fn default_path() -> PathBuf {
 /// A missing file returns defaults; a malformed file is reported to the user.
 pub fn load(path: Option<&Path>) -> Result<Config, ConfigError> {
     let path = path.map_or_else(default_path, Path::to_path_buf);
-    if !path.exists() {
-        return Ok(Config::default());
-    }
-    let contents = fs::read_to_string(&path).map_err(|source| ConfigError::Read {
-        path: path.clone(),
-        source,
-    })?;
+    let contents = match fs::read_to_string(&path) {
+        Ok(contents) => contents,
+        Err(source) if source.kind() == io::ErrorKind::NotFound => {
+            return Ok(Config::default());
+        }
+        Err(source) => {
+            return Err(ConfigError::Read { path, source });
+        }
+    };
     let config: Config = toml::from_str(&contents).map_err(|source| ConfigError::Parse {
         path: path.clone(),
         source,
@@ -201,6 +203,19 @@ pub fn load(path: Option<&Path>) -> Result<Config, ConfigError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static DIR_COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+    fn test_dir() -> PathBuf {
+        let sequence = DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = env::temp_dir().join(format!(
+            "vellum-config-test-{}-{sequence}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
 
     #[test]
     fn defaults_are_valid() {
@@ -223,8 +238,7 @@ mod tests {
 
     #[test]
     fn parses_a_real_config_file() {
-        let dir = std::env::temp_dir().join(format!("vellum-config-test-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = test_dir();
         let path = dir.join("config.toml");
         fs::write(
             &path,
@@ -235,6 +249,62 @@ mod tests {
         assert_eq!(config.tab_width, 2);
         assert!(!config.line_numbers);
         assert!(config.search.ignore_case);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn missing_config_file_uses_defaults() {
+        let dir = test_dir();
+        let config = load(Some(&dir.join("missing.toml"))).unwrap();
+        assert_eq!(config, Config::default());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn malformed_config_reports_a_parse_error() {
+        let dir = test_dir();
+        let path = dir.join("invalid.toml");
+        fs::write(&path, "tab_width = ").unwrap();
+        assert!(matches!(load(Some(&path)), Err(ConfigError::Parse { .. })));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn invalid_config_reports_a_validation_error() {
+        let dir = test_dir();
+        let path = dir.join("invalid.toml");
+        fs::write(&path, "tab_width = 0\n").unwrap();
+        assert!(matches!(load(Some(&path)), Err(ConfigError::Validation(_))));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn filesystem_errors_are_not_treated_as_missing() {
+        let dir = test_dir();
+        let result = load(Some(&dir));
+        assert!(matches!(result, Err(ConfigError::Read { .. })));
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_config_reports_a_read_error() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = test_dir();
+        let path = dir.join("private.toml");
+        fs::write(&path, "tab_width = 2\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+
+        if fs::read(&path).is_ok() {
+            eprintln!("skipping unreadable-config test: process can read mode 000 files");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+            fs::remove_dir_all(&dir).ok();
+            return;
+        }
+
+        assert!(matches!(load(Some(&path)), Err(ConfigError::Read { .. })));
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         fs::remove_dir_all(&dir).ok();
     }
 }

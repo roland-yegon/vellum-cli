@@ -143,7 +143,8 @@ the poll loop rather than performing cleanup in the signal handler.
 ## Configuration and themes
 
 Configuration is TOML from `$XDG_CONFIG_HOME/vellum/config.toml` or
-`~/.config/vellum/config.toml`. A missing file uses defaults. Validation
+`~/.config/vellum/config.toml`. A genuinely missing file uses defaults, while
+filesystem, parse and validation errors are reported to the user. Validation
 rejects invalid tab widths, history limits, themes, line endings and empty key
 bindings. Themes are built-in (`dark`, `light`, `ansi`); unknown themes fall
 back to `dark`. `VELLUM_DEBUG=1` enables diagnostic stderr logging.

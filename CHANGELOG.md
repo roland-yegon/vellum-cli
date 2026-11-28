@@ -14,6 +14,8 @@ follow semantic versioning.
 
 ### Fixed
 
+- Configuration loading now distinguishes missing files from filesystem and
+  parse errors; unreadable configs are reported instead of silently ignored.
 - Atomic saves now write and flush the complete temp file before applying the
   original mode, preserving special bits and avoiding partially written data
   with permissive permissions. Failed writes and renames remove temp files.
