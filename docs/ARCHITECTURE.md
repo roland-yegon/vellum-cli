@@ -1,6 +1,6 @@
 # Vellum architecture
 
-This document describes the editor as implemented in v0.2.0. It replaces the
+This document describes the editor as implemented in v0.2.1. It replaces the
 original greenfield implementation plan, whose stages are all complete.
 
 ## Scope and constraints

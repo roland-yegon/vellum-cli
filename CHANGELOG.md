@@ -6,6 +6,8 @@ follow semantic versioning.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-28
+
 ### Added
 
 - Typed `(`, `[`, `{`, `"` and `'` now insert matching pairs, step over an
@@ -124,6 +126,7 @@ follow semantic versioning.
 - Search and substitution are literal, not regular-expression based.
 - Single buffer/window; no plugins, splits, tabs or mouse support.
 
+[0.2.1]: https://github.com/roland-yegon/vellum-cli/releases/tag/v0.2.1
 [0.2.0]: https://github.com/roland-yegon/vellum-cli/releases/tag/v0.2.0
 [0.1.1]: https://github.com/roland-yegon/vellum-cli/releases/tag/v0.1.1
 [0.1.0]: https://github.com/roland-yegon/vellum-cli/releases/tag/v0.1.0
