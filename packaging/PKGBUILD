@@ -9,7 +9,7 @@ license=('GPL-2.0-only')
 depends=('glibc')
 makedepends=()
 source=("vellum-${pkgver}-x86_64-unknown-linux-gnu.tar.gz::${url}/releases/download/v${pkgver}/vellum-${pkgver}-x86_64-unknown-linux-gnu.tar.gz")
-sha256sums=('cd1ea8a6eea0b51e70513e15e09b2e10c84728b3b83db595060f78a047d8052b')
+sha256sums=('33af5e354954ed637329b64119463dc1e1d89f9b79c80cf80c9e1ec64349dd09')
 
 package() {
     cd "${srcdir}/vellum-${pkgver}-x86_64-unknown-linux-gnu"
