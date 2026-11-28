@@ -60,4 +60,27 @@ mod tests {
         assert_eq!(view.top, 4);
         assert_eq!(view.left, 2);
     }
+
+    #[test]
+    fn zero_sized_viewport_does_not_scroll() {
+        let mut view = Viewport::default();
+        view.ensure_visible(99, 99);
+        assert_eq!(view, Viewport::default());
+    }
+
+    #[test]
+    fn scrolls_back_to_the_start_without_underflow() {
+        let mut view = Viewport {
+            top: 7,
+            left: 9,
+            rows: 2,
+            cols: 2,
+        };
+        view.ensure_visible(0, 0);
+        assert_eq!(view.top, 0);
+        assert_eq!(view.left, 0);
+        view.ensure_visible(1, 1);
+        assert_eq!(view.top, 0);
+        assert_eq!(view.left, 0);
+    }
 }

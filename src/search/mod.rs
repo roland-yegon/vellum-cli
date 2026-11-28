@@ -17,7 +17,9 @@ pub struct Match {
     pub end: Pos,
 }
 
-/// All non-overlapping matches in one line.
+/// All matches in one line, including overlapping ones. Search relies on
+/// overlaps; replacement skips matches that begin before the replacement
+/// cursor.
 pub fn matches_in_line(line: &str, query: &str, ignore_case: bool) -> Vec<(usize, usize)> {
     if query.is_empty() {
         return Vec::new();
@@ -229,6 +231,27 @@ mod tests {
         assert!(find_next(&buf, "", Pos::default(), false, true).is_none());
         assert!(find_previous(&buf, "", Pos::default(), false, true).is_none());
         assert!(matches_in_line("abc", "", false).is_empty());
+    }
+
+    #[test]
+    fn overlapping_matches_are_available_to_search() {
+        assert_eq!(matches_in_line("aaa", "aa", false), vec![(0, 2), (1, 3)]);
+        let buf = Buffer::from_text("aaa");
+        let first = find_next(&buf, "aa", Pos::new(0, 0), false, false).unwrap();
+        let second = find_next(&buf, "aa", Pos::new(0, 1), false, false).unwrap();
+        assert_eq!(first.start, Pos::new(0, 0));
+        assert_eq!(second.start, Pos::new(0, 1));
+    }
+
+    #[test]
+    fn first_only_replacement_skips_overlaps() {
+        let buf = Buffer::from_text("aaa");
+        let changes = replacement_changes_flags(&buf, "aa", "x", false, 0..1, true);
+        let mut buf = buf;
+        for change in &changes {
+            buf.apply_forward(change);
+        }
+        assert_eq!(buf.text(), "xa");
     }
 
     #[test]

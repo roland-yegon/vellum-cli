@@ -60,6 +60,7 @@ pub struct App {
     search_history: Vec<String>,
     messages: MessageLog,
     search: SearchState,
+    help: bool,
     viewport: Viewport,
     highlighter: Highlighter,
     last_change: Option<Action>,
@@ -85,6 +86,7 @@ impl App {
             search_history: Vec::new(),
             messages: MessageLog::default(),
             search: SearchState::default(),
+            help: false,
             viewport: Viewport::new(),
             highlighter,
             last_change: None,
@@ -116,6 +118,10 @@ impl App {
 
     pub fn messages(&self) -> &MessageLog {
         &self.messages
+    }
+
+    pub fn help_visible(&self) -> bool {
+        self.help
     }
 
     pub fn viewport(&self) -> &Viewport {
@@ -183,6 +189,11 @@ impl App {
 
     /// Handles one key event.
     pub fn handle_key(&mut self, key: KeyEvent) {
+        if self.help {
+            // The help overlay is modal: any key returns to the editor.
+            self.help = false;
+            return;
+        }
         let result = map_key(self.mode, key, &mut self.pending, &self.bindings);
         match result {
             KeyResult::Action(action) => self.execute(action),
@@ -193,6 +204,10 @@ impl App {
 
     /// Handles a bracketed paste as a single undo step.
     pub fn handle_paste(&mut self, pasted: &str) {
+        if self.help {
+            self.help = false;
+            return;
+        }
         if pasted.is_empty() {
             return;
         }
@@ -303,6 +318,7 @@ impl App {
             Action::Command(command) => self.execute_command(command),
             Action::Cancel => {
                 self.pending.clear();
+                self.help = false;
                 if self.mode != Mode::Normal {
                     self.mode = Mode::Normal;
                     self.prompt = None;
@@ -361,7 +377,15 @@ impl App {
         let pos = self.editor.pos();
         let end = match motion {
             Motion::Line => Pos::new(pos.line + count, 0),
-            Motion::Left | Motion::Right | Motion::Word | Motion::WordBack | Motion::WordEnd => {
+            Motion::Left
+            | Motion::Right
+            | Motion::Word
+            | Motion::WordBack
+            | Motion::WordEnd
+            | Motion::Up
+            | Motion::Down
+            | Motion::PageUp
+            | Motion::PageDown => {
                 let mut cursor = *self.editor.cursor();
                 match motion {
                     Motion::Left => cursor.left(buffer, count),
@@ -369,6 +393,10 @@ impl App {
                     Motion::Word => cursor.word_forward(buffer, count),
                     Motion::WordBack => cursor.word_backward(buffer, count),
                     Motion::WordEnd => cursor.word_end(buffer, count),
+                    Motion::Up => cursor.up(buffer, count),
+                    Motion::Down => cursor.down(buffer, count),
+                    Motion::PageUp => cursor.page_up(buffer, self.viewport.rows.max(1)),
+                    Motion::PageDown => cursor.page_down(buffer, self.viewport.rows.max(1)),
                     _ => unreachable!(),
                 }
                 if matches!(motion, Motion::WordEnd) {
@@ -378,8 +406,6 @@ impl App {
                     cursor.pos
                 }
             }
-            Motion::Up => Pos::new(pos.line.saturating_sub(count), pos.col),
-            Motion::Down => Pos::new(pos.line + count, pos.col),
             Motion::LineStart => Pos::new(pos.line, 0),
             Motion::FirstNonBlank => {
                 let line = buffer.line_text(pos.line);
@@ -388,8 +414,6 @@ impl App {
             Motion::LineEnd => buffer.line_end_pos(pos.line),
             Motion::DocStart => Pos::new(0, 0),
             Motion::DocEnd => buffer.document_end(),
-            Motion::PageUp => Pos::new(pos.line.saturating_sub(self.viewport.rows.max(1)), pos.col),
-            Motion::PageDown => Pos::new(pos.line + self.viewport.rows.max(1), pos.col),
         };
         let end = buffer.clamp_pos(end);
         if operator == Operator::Change && matches!(motion, Motion::Word | Motion::WordEnd) {
@@ -836,6 +860,10 @@ impl App {
 
     fn execute_command(&mut self, command: Command) {
         match command {
+            Command::Help => {
+                self.help = true;
+                self.messages.clear();
+            }
             Command::Quit(force) => {
                 if self.editor.buffer().is_modified() && !force {
                     self.messages

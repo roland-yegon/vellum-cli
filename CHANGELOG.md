@@ -6,6 +6,23 @@ follow semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Built-in `:help` / `:h` quick-reference overlay and a discoverable first-run
+  hint.
+- Current architecture documentation in `docs/ARCHITECTURE.md`.
+
+### Fixed
+
+- Atomic saves now restore existing file permissions explicitly, so a
+  restrictive umask can no longer strip them. New files remain umask-derived.
+- Prompt cursor placement no longer includes the document gutter and is
+  clamped safely at width boundaries.
+- Vertical delete/change/yank operators now follow display columns, matching
+  cursor motion on lines with wide Unicode characters.
+- `editing.default_line_ending` is now applied to new files while loaded files
+  keep their detected endings.
+
 ## [0.1.1] - 2026-11-28
 
 ### Fixed

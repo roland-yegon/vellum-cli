@@ -77,9 +77,12 @@ pub fn save(buffer: &Buffer, path: &Path, options: &SaveOptions) -> Result<(), F
         });
     }
 
-    let mode = match fs::metadata(&target) {
-        Ok(metadata) => metadata.permissions().mode(),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => 0o666,
+    // Existing permissions are restored explicitly after the temp file is
+    // created; `OpenOptions::mode` alone would be masked by the process umask.
+    // New files keep the umask-derived 0o666 default.
+    let existing_mode = match fs::metadata(&target) {
+        Ok(metadata) => Some(metadata.permissions().mode() & 0o7777),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => {
             return Err(FileError::Save {
                 path: target.clone(),
@@ -93,7 +96,7 @@ pub fn save(buffer: &Buffer, path: &Path, options: &SaveOptions) -> Result<(), F
     }
 
     if options.atomic {
-        let temp = write_temp(buffer, &target, parent, mode)?;
+        let temp = write_temp(buffer, &target, parent, existing_mode)?;
         if let Err(error) = fs::rename(&temp, &target) {
             let _ = fs::remove_file(&temp);
             return Err(FileError::Save {
@@ -106,7 +109,7 @@ pub fn save(buffer: &Buffer, path: &Path, options: &SaveOptions) -> Result<(), F
             .write(true)
             .create(true)
             .truncate(true)
-            .mode(mode)
+            .mode(existing_mode.unwrap_or(0o666))
             .open(&target)
             .map_err(|error| FileError::Save {
                 path: target.clone(),
@@ -177,16 +180,23 @@ fn write_temp(
     buffer: &Buffer,
     target: &Path,
     parent: &Path,
-    mode: u32,
+    existing_mode: Option<u32>,
 ) -> Result<PathBuf, FileError> {
     for attempt in 0..64 {
         let sequence = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
         let name = format!(".vellum-{}-{}-{attempt}.tmp", std::process::id(), sequence);
         let temp = parent.join(name);
+        // Keep the temporary file private until the exact target permissions
+        // have been applied. New files are left umask-derived.
+        let create_mode = if existing_mode.is_some() {
+            0o600
+        } else {
+            0o666
+        };
         let mut file = match OpenOptions::new()
             .write(true)
             .create_new(true)
-            .mode(mode)
+            .mode(create_mode)
             .open(&temp)
         {
             Ok(file) => file,
@@ -198,6 +208,16 @@ fn write_temp(
                 });
             }
         };
+        if let Some(mode) = existing_mode {
+            if let Err(error) = file.set_permissions(fs::Permissions::from_mode(mode)) {
+                drop(file);
+                let _ = fs::remove_file(&temp);
+                return Err(FileError::Save {
+                    path: target.to_path_buf(),
+                    message: format!("cannot set temporary file permissions: {error}"),
+                });
+            }
+        }
         if let Err(error) = write_contents(&mut file, buffer, target) {
             drop(file);
             let _ = fs::remove_file(&temp);
@@ -232,9 +252,31 @@ fn write_contents(file: &mut File, buffer: &Buffer, path: &Path) -> Result<(), F
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::{Mutex, atomic::AtomicUsize};
 
     static DIR_COUNTER: AtomicUsize = AtomicUsize::new(0);
+    // `umask` is process-wide: serialise the tests that change it.
+    static UMASK_LOCK: Mutex<()> = Mutex::new(());
+
+    unsafe extern "C" {
+        fn umask(mask: u32) -> u32;
+    }
+
+    struct UmaskGuard(u32);
+
+    impl UmaskGuard {
+        fn set(mask: u32) -> Self {
+            Self(unsafe { umask(mask) })
+        }
+    }
+
+    impl Drop for UmaskGuard {
+        fn drop(&mut self) {
+            unsafe {
+                umask(self.0);
+            }
+        }
+    }
 
     struct TestDir(PathBuf);
     impl TestDir {
@@ -298,8 +340,11 @@ mod tests {
         );
 
         // Editing the resolved buffer writes through to the target.
-        let resolved = read(&fs::canonicalize(&link).unwrap()).unwrap();
+        let mut resolved = read(&fs::canonicalize(&link).unwrap()).unwrap();
+        let end = resolved.line_end_pos(0);
+        resolved.insert(end, "!");
         save(&resolved, &link, &SaveOptions::default()).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"old!");
         assert!(
             fs::symlink_metadata(&link)
                 .unwrap()
@@ -362,6 +407,48 @@ mod tests {
         assert_eq!(
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o755
+        );
+    }
+
+    #[test]
+    fn existing_permissions_survive_restrictive_umask() {
+        let _lock = UMASK_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        let dir = TestDir::new();
+        let path = dir.join("script.sh");
+        fs::write(&path, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        let _umask = UmaskGuard::set(0o077);
+
+        save(
+            &Buffer::from_text("#!/bin/bash\n"),
+            &path,
+            &SaveOptions::default(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
+    }
+
+    #[test]
+    fn new_files_still_respect_umask() {
+        let _lock = UMASK_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        let dir = TestDir::new();
+        let path = dir.join("new.txt");
+        let _umask = UmaskGuard::set(0o027);
+
+        save(
+            &Buffer::from_text("hello\n"),
+            &path,
+            &SaveOptions::default(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o640
         );
     }
 }

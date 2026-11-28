@@ -137,6 +137,7 @@ impl Action {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
+    Help,
     Quit(bool),
     Write(Option<String>),
     WriteQuit,
@@ -157,6 +158,7 @@ pub enum Command {
 pub fn parse_command(line: &str) -> Command {
     let line = line.trim();
     match line {
+        "help" | "h" => Command::Help,
         "q" => Command::Quit(false),
         "q!" => Command::Quit(true),
         "w" => Command::Write(None),
@@ -212,6 +214,8 @@ mod tests {
 
     #[test]
     fn parses_basic_commands() {
+        assert_eq!(parse_command("help"), Command::Help);
+        assert_eq!(parse_command(" h "), Command::Help);
         assert_eq!(parse_command("q"), Command::Quit(false));
         assert_eq!(parse_command("q!"), Command::Quit(true));
         assert_eq!(parse_command(" wq "), Command::WriteQuit);
@@ -227,6 +231,15 @@ mod tests {
 
     #[test]
     fn parses_substitutions() {
+        assert_eq!(
+            parse_command("s#foo/bar#baz/qux#g"),
+            Command::Substitute {
+                query: "foo/bar".into(),
+                replacement: "baz/qux".into(),
+                global: true,
+                all_lines: false,
+            }
+        );
         assert_eq!(
             parse_command("s/foo/bar/g"),
             Command::Substitute {

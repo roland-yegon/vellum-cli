@@ -83,6 +83,20 @@ fn counts_and_linewise_delete_are_undoable() {
 }
 
 #[test]
+fn vertical_operators_follow_display_columns_with_unicode() {
+    let mut downward = app("界x\nabc\n");
+    downward.execute(Action::Motion(Motion::Right, 1));
+    downward.execute(Action::Operator(Operator::Delete, Motion::Down, 1));
+    assert_eq!(downward.buffer().text(), "界c\n");
+
+    let mut upward = app("abc\n界x\n");
+    upward.execute(Action::Motion(Motion::Down, 1));
+    upward.execute(Action::Motion(Motion::Right, 1));
+    upward.execute(Action::Operator(Operator::Delete, Motion::Up, 1));
+    assert_eq!(upward.buffer().text(), "abx\n");
+}
+
+#[test]
 fn change_word_leaves_the_following_space() {
     let mut app = app("alpha beta");
     app.execute(Action::Operator(Operator::Change, Motion::Word, 1));
@@ -194,6 +208,18 @@ fn bracketed_paste_is_one_undo_step() {
     assert_eq!(app.buffer().text(), "abX\nY");
     app.execute(Action::Undo);
     assert_eq!(app.buffer().text(), "ab");
+}
+
+#[test]
+fn help_command_opens_a_modal_overlay() {
+    let mut app = app("text");
+    prompt(&mut app, PromptKind::Command, "help");
+    assert!(app.help_visible());
+    assert_eq!(app.mode(), Mode::Normal);
+
+    app.handle_key(key('x'));
+    assert!(!app.help_visible());
+    assert_eq!(app.buffer().text(), "text");
 }
 
 #[test]

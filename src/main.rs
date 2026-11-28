@@ -98,15 +98,18 @@ fn run() -> Result<()> {
     );
 
     let config = config::load(config_path.as_deref()).context("cannot load configuration")?;
+    let default_ending = config.default_ending();
     let buffer = match file_path.as_deref() {
         Some(path) => match file::read(path) {
             Ok(buffer) => buffer,
             Err(FileError::Read { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
-                Buffer::new().with_path(path)
+                Buffer::new()
+                    .with_default_ending(default_ending)
+                    .with_path(path)
             }
             Err(error) => return Err(error.into()),
         },
-        None => Buffer::new(),
+        None => Buffer::new().with_default_ending(default_ending),
     };
 
     terminal::install_panic_hook();

@@ -96,6 +96,7 @@ Modes:
 - **Insert** — type text; `Esc` returns to Normal.
 - **Visual** — characterwise (`v`) or linewise (`V`) selection.
 - **Prompt** — command line (`:`), search (`/`, `?`) or Save As.
+- **Help** — compact in-app reference (`:help`); any key returns to the editor.
 
 Counts work before motions and operators: `10j`, `3w`, `2dd`. Operators may be
 combined with motions: `dw`, `y$`, `c2w`. Dot repeat (`.`) replays the last text
@@ -160,6 +161,7 @@ Arrow keys, Home/End, Page Up/Down work in every mode.
 
 | Command | Effect |
 | --- | --- |
+| `:help`, `:h` | Show the in-app quick reference (any key closes it) |
 | `:q` | Quit (fails if there are unsaved changes) |
 | `:q!` | Quit, discarding changes |
 | `:w` | Save to the current path |
@@ -252,7 +254,7 @@ It is a single-window, single-buffer editor without plugins, regex search,
 splits, tabs, or mouse support. Syntax highlighting is intentionally
 lightweight: it uses rule-based tokenisation for C, Rust, Python, JavaScript,
 Shell, JSON, TOML and Markdown, not a full language parser. See
-[docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) for design notes.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for design notes.
 
 ## License
 

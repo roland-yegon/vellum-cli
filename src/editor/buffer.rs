@@ -97,6 +97,10 @@ impl Change {
 pub struct Buffer {
     lines: Vec<Line>,
     path: Option<PathBuf>,
+    /// Ending used for newlines inserted into lines that do not carry one.
+    /// Loaded files infer this from their contents; new files take it from
+    /// configuration.
+    default_ending: LineEnding,
     modified: bool,
 }
 
@@ -111,20 +115,34 @@ impl Buffer {
         Self {
             lines: vec![Line::empty()],
             path: None,
+            default_ending: LineEnding::Lf,
             modified: false,
         }
     }
 
     pub fn from_text(text: &str) -> Self {
+        let lines = parse_lines(text);
+        let default_ending = lines
+            .iter()
+            .find(|line| line.ending != LineEnding::None)
+            .map_or(LineEnding::None, |line| line.ending);
         Self {
-            lines: parse_lines(text),
+            lines,
             path: None,
+            default_ending,
             modified: false,
         }
     }
 
     pub fn with_path(mut self, path: impl Into<PathBuf>) -> Self {
         self.path = Some(path.into());
+        self
+    }
+
+    /// Overrides the ending used for newly inserted line breaks. Used for
+    /// unnamed/new files; loaded files infer it from their first ending.
+    pub fn with_default_ending(mut self, ending: LineEnding) -> Self {
+        self.default_ending = ending;
         self
     }
 
@@ -211,6 +229,8 @@ impl Buffer {
         let right = &old.text[pos.col..];
         let newline = if text.contains("\r\n") {
             LineEnding::CrLf
+        } else if text.contains('\n') && self.default_ending != LineEnding::None {
+            self.default_ending
         } else {
             LineEnding::Lf
         };
@@ -403,6 +423,32 @@ mod tests {
         let mut buf = Buffer::from_text("ab");
         buf.insert(Pos::new(0, 1), "x\r\ny");
         assert_eq!(buf.text(), "ax\r\nyb");
+    }
+
+    #[test]
+    fn new_files_use_the_configured_default_ending() {
+        let mut buf = Buffer::new().with_default_ending(LineEnding::CrLf);
+        buf.insert(Pos::new(0, 0), "a");
+        buf.insert(Pos::new(0, 1), "\n");
+        assert_eq!(buf.text(), "a\r\n");
+        assert_eq!(buf.line(0).unwrap().ending, LineEnding::CrLf);
+        assert_eq!(buf.line(1).unwrap().ending, LineEnding::None);
+    }
+
+    #[test]
+    fn loaded_files_infer_the_default_ending() {
+        let mut buf = Buffer::from_text("a\r\nb");
+        buf.insert(Pos::new(1, 1), "\n");
+        assert_eq!(buf.text(), "a\r\nb\r\n");
+    }
+
+    #[test]
+    fn none_default_keeps_new_files_without_a_trailing_newline() {
+        let mut buf = Buffer::new().with_default_ending(LineEnding::None);
+        buf.insert(Pos::new(0, 0), "a");
+        buf.insert(Pos::new(0, 1), "\n");
+        assert_eq!(buf.text(), "a\n");
+        assert_eq!(buf.line(1).unwrap().ending, LineEnding::None);
     }
 
     #[test]
