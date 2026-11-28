@@ -1,0 +1,237 @@
+//! TOML configuration with sensible defaults.
+
+pub mod theme;
+
+use std::{
+    collections::BTreeMap,
+    env, fs,
+    io,
+    path::{Path, PathBuf},
+};
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::editor::LineEnding;
+
+#[derive(Debug, Error)]
+pub enum ConfigError {
+    #[error("cannot read config {path}: {source}")]
+    Read {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("cannot parse config {path}: {source}")]
+    Parse {
+        path: PathBuf,
+        #[source]
+        source: toml::de::Error,
+    },
+    #[error("invalid configuration: {0}")]
+    Validation(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    /// Width of a tab stop, used for display and expansion.
+    pub tab_width: usize,
+    pub line_numbers: bool,
+    pub syntax_highlighting: bool,
+    pub theme: String,
+    /// Maximum number of undo steps retained.
+    pub history_limit: usize,
+    pub search: SearchConfig,
+    pub editing: EditingConfig,
+    pub file: FileConfig,
+    /// Action name -> key sequence, e.g. `save = "<C-s>"`.
+    pub keymap: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SearchConfig {
+    pub ignore_case: bool,
+    pub wrap: bool,
+    pub highlight: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EditingConfig {
+    pub expand_tabs: bool,
+    pub auto_indent: bool,
+    /// `lf`, `crlf` or `none`; only used for newly created files.
+    pub default_line_ending: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FileConfig {
+    pub atomic_save: bool,
+    pub backup_on_save: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            tab_width: 4,
+            line_numbers: true,
+            syntax_highlighting: true,
+            theme: "dark".to_owned(),
+            history_limit: 1000,
+            search: SearchConfig::default(),
+            editing: EditingConfig::default(),
+            file: FileConfig::default(),
+            keymap: BTreeMap::new(),
+        }
+    }
+}
+
+impl Default for SearchConfig {
+    fn default() -> Self {
+        Self {
+            ignore_case: false,
+            wrap: true,
+            highlight: true,
+        }
+    }
+}
+
+impl Default for EditingConfig {
+    fn default() -> Self {
+        Self {
+            expand_tabs: false,
+            auto_indent: false,
+            default_line_ending: "lf".to_owned(),
+        }
+    }
+}
+
+impl Default for FileConfig {
+    fn default() -> Self {
+        Self {
+            atomic_save: true,
+            backup_on_save: false,
+        }
+    }
+}
+
+impl Config {
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        if !(1..=16).contains(&self.tab_width) {
+            return Err(ConfigError::Validation(format!(
+                "tab_width must be between 1 and 16 (got {})",
+                self.tab_width
+            )));
+        }
+        if self.history_limit == 0 {
+            return Err(ConfigError::Validation(
+                "history_limit must be at least 1".to_owned(),
+            ));
+        }
+        if theme::builtin(&self.theme).is_none() {
+            return Err(ConfigError::Validation(format!(
+                "unknown theme '{}' (available: {})",
+                self.theme,
+                theme::THEME_NAMES.join(", ")
+            )));
+        }
+        if LineEnding::parse(&self.editing.default_line_ending).is_none() {
+            return Err(ConfigError::Validation(format!(
+                "editing.default_line_ending must be lf, crlf or none (got '{}')",
+                self.editing.default_line_ending
+            )));
+        }
+        for (action, key) in &self.keymap {
+            if key.is_empty() {
+                return Err(ConfigError::Validation(format!(
+                    "keymap entry '{action}' has an empty key"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn theme(&self) -> theme::Theme {
+        theme::builtin(&self.theme).unwrap_or_else(theme::dark)
+    }
+
+    pub fn default_ending(&self) -> LineEnding {
+        LineEnding::parse(&self.editing.default_line_ending).unwrap_or(LineEnding::Lf)
+    }
+}
+
+/// Configuration directory following the XDG base directory specification.
+pub fn config_dir() -> PathBuf {
+    if let Some(dir) = env::var_os("XDG_CONFIG_HOME") {
+        if !dir.is_empty() {
+            return PathBuf::from(dir).join("vellum");
+        }
+    }
+    if let Some(home) = env::var_os("HOME") {
+        return PathBuf::from(home).join(".config").join("vellum");
+    }
+    PathBuf::from(".vellum")
+}
+
+pub fn default_path() -> PathBuf {
+    config_dir().join("config.toml")
+}
+
+/// Loads configuration from `path`, or the XDG default when `path` is `None`.
+/// A missing file returns defaults; a malformed file is reported to the user.
+pub fn load(path: Option<&Path>) -> Result<Config, ConfigError> {
+    let path = path.map_or_else(default_path, Path::to_path_buf);
+    if !path.exists() {
+        return Ok(Config::default());
+    }
+    let contents = fs::read_to_string(&path).map_err(|source| ConfigError::Read {
+        path: path.clone(),
+        source,
+    })?;
+    let config: Config = toml::from_str(&contents).map_err(|source| ConfigError::Parse {
+        path: path.clone(),
+        source,
+    })?;
+    config.validate()?;
+    Ok(config)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_are_valid() {
+        Config::default().validate().unwrap();
+    }
+
+    #[test]
+    fn invalid_values_are_rejected() {
+        let mut config = Config::default();
+        config.tab_width = 0;
+        assert!(config.validate().is_err());
+        config.tab_width = 4;
+        config.theme = "neon".to_owned();
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn parses_a_real_config_file() {
+        let dir = std::env::temp_dir().join(format!("vellum-config-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        fs::write(
+            &path,
+            "tab_width = 2\nline_numbers = false\ntheme = \"ansi\"\n[search]\nignore_case = true\n",
+        )
+        .unwrap();
+        let config = load(Some(&path)).unwrap();
+        assert_eq!(config.tab_width, 2);
+        assert!(!config.line_numbers);
+        assert!(config.search.ignore_case);
+        fs::remove_dir_all(&dir).ok();
+    }
+}
