@@ -26,13 +26,13 @@ sensible syntax highlighting for common languages, and atomic file saving.
 
 ### From a release archive (Linux x86_64)
 
-Each GitHub release provides `vellum-0.1.1-x86_64-unknown-linux-gnu.tar.gz`
+Each GitHub release provides `vellum-0.2.0-x86_64-unknown-linux-gnu.tar.gz`
 and its `SHA-256` checksum. Verify and install it with:
 
 ```sh
-sha256sum -c vellum-0.1.1-x86_64-unknown-linux-gnu.tar.gz.sha256
-tar -xzf vellum-0.1.1-x86_64-unknown-linux-gnu.tar.gz
-sudo install -m 755 vellum-0.1.1-x86_64-unknown-linux-gnu/vellum /usr/local/bin/vellum
+sha256sum -c vellum-0.2.0-x86_64-unknown-linux-gnu.tar.gz.sha256
+tar -xzf vellum-0.2.0-x86_64-unknown-linux-gnu.tar.gz
+sudo install -m 755 vellum-0.2.0-x86_64-unknown-linux-gnu/vellum /usr/local/bin/vellum
 ```
 
 ### User-local install
@@ -249,12 +249,13 @@ The executable is `target/release/vellum`.
 - `.github/workflows/ci.yml` — formatting, clippy, tests and release build.
 - `.github/workflows/release.yml` — release archive and SHA-256 checksum.
 
-`make dist` writes `dist/vellum-0.1.1-x86_64-unknown-linux-gnu.tar.gz` and
-`dist/vellum-0.1.1-x86_64-unknown-linux-gnu.tar.gz.sha256`.
+`make dist` writes deterministic
+`dist/vellum-0.2.0-x86_64-unknown-linux-gnu.tar.gz` and
+`dist/vellum-0.2.0-x86_64-unknown-linux-gnu.tar.gz.sha256`.
 
 ## Scope and limitations
 
-Vellum 0.1.1 targets Linux x86_64 only; Windows and macOS are out of scope.
+Vellum 0.2.0 targets Linux x86_64 only; Windows and macOS are out of scope.
 It is a single-window, single-buffer editor without plugins, regex search,
 splits, tabs, or mouse support. Syntax highlighting is intentionally
 lightweight: it uses rule-based tokenisation for C, Rust, Python, JavaScript,

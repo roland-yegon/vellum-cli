@@ -11,9 +11,9 @@ STAGE := dist/$(ARCHIVE_NAME:.tar.gz=)
 
 PREFIX ?= /usr/local
 DESTDIR ?=
-BINDIR := $(DESTDIR)$(PREFIX)/bin
-MANDIR := $(DESTDIR)$(PREFIX)/share/man/man1
-LICENSEDIR := $(DESTDIR)$(PREFIX)/share/licenses/$(BIN)
+BINDIR = $(DESTDIR)$(PREFIX)/bin
+MANDIR = $(DESTDIR)$(PREFIX)/share/man/man1
+LICENSEDIR = $(DESTDIR)$(PREFIX)/share/licenses/$(BIN)
 
 CARGO ?= cargo
 INSTALL ?= install
@@ -56,12 +56,16 @@ user-install: install
 	@echo "Installed $(HOME)/.local/bin/$(BIN); add it to PATH if needed."
 
 $(ARCHIVE): $(TARGET_RELEASE)
-	rm -rf "$(STAGE)"
+	rm -rf "$(STAGE)" "$(ARCHIVE)"
 	mkdir -p "$(STAGE)" dist
 	cp "$(TARGET_RELEASE)" "$(STAGE)/$(BIN)"
 	cp README.md CHANGELOG.md LICENSE docs/RELEASE_NOTES.md docs/vellum.1 \
 		docs/config.example.toml "$(STAGE)/"
-	tar -czf "$(ARCHIVE)" -C dist "$(notdir $(STAGE))"
+	chmod 755 "$(STAGE)" "$(STAGE)/$(BIN)"
+	chmod 644 "$(STAGE)/README.md" "$(STAGE)/CHANGELOG.md" "$(STAGE)/LICENSE" \
+		"$(STAGE)/RELEASE_NOTES.md" "$(STAGE)/vellum.1" "$(STAGE)/config.example.toml"
+	tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 \
+		--numeric-owner -cf - -C dist "$(notdir $(STAGE))" | gzip -n > "$(ARCHIVE)"
 	rm -rf "$(STAGE)"
 
 $(CHECKSUM): $(ARCHIVE)

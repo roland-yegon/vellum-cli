@@ -6,14 +6,23 @@ follow semantic versioning.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-28
+
 ### Added
 
 - Built-in `:help` / `:h` quick-reference overlay and a discoverable first-run
   hint.
 - Current architecture documentation in `docs/ARCHITECTURE.md`.
 
+### Changed
+
+- `make dist` now creates deterministic archives, so published checksums and
+  the Arch package pin remain stable across CI rebuilds.
+
 ### Fixed
 
+- `make user-install` now honors its target-specific `PREFIX` and installs to
+  `~/.local/bin` as documented.
 - Dot repeat now invalidates edit highlighting and clears the `n`/`N` search
   continuation after a repeated mutation.
 - Prompt insertion, deletion and cursor motion treat grapheme clusters as
@@ -100,5 +109,6 @@ follow semantic versioning.
 - Search and substitution are literal, not regular-expression based.
 - Single buffer/window; no plugins, splits, tabs or mouse support.
 
+[0.2.0]: https://github.com/roland-yegon/vellum-cli/releases/tag/v0.2.0
 [0.1.1]: https://github.com/roland-yegon/vellum-cli/releases/tag/v0.1.1
 [0.1.0]: https://github.com/roland-yegon/vellum-cli/releases/tag/v0.1.0
