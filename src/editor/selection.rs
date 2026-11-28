@@ -17,11 +17,7 @@ pub struct Selection {
 
 impl Selection {
     pub fn new(anchor: Pos, head: Pos, kind: SelectionKind) -> Self {
-        Self {
-            anchor,
-            head,
-            kind,
-        }
+        Self { anchor, head, kind }
     }
 
     /// Half-open range with `start <= end`. Linewise selections span whole
@@ -98,21 +94,21 @@ mod tests {
 
     #[test]
     fn char_selection_includes_head_character() {
-        let buf = Buffer::from_str("hello\nworld");
+        let buf = Buffer::from_text("hello\nworld");
         let selection = Selection::new(Pos::new(0, 1), Pos::new(0, 3), SelectionKind::Char);
         assert_eq!(selection.selected_text(&buf), "ell");
     }
 
     #[test]
     fn char_selection_can_span_lines() {
-        let buf = Buffer::from_str("abc\ndef");
+        let buf = Buffer::from_text("abc\ndef");
         let selection = Selection::new(Pos::new(0, 2), Pos::new(1, 1), SelectionKind::Char);
         assert_eq!(selection.selected_text(&buf), "c\nde");
     }
 
     #[test]
     fn line_selection_includes_complete_lines() {
-        let buf = Buffer::from_str("one\ntwo\nthree");
+        let buf = Buffer::from_text("one\ntwo\nthree");
         let selection = Selection::new(Pos::new(2, 4), Pos::new(0, 0), SelectionKind::Line);
         assert_eq!(selection.selected_text(&buf), "one\ntwo\nthree");
     }

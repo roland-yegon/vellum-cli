@@ -72,7 +72,9 @@ impl KeyResult {
 fn is_plain_char(key: KeyEvent) -> Option<char> {
     match key.code {
         KeyCode::Char(c)
-            if !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            if !key
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
         {
             Some(c)
         }
@@ -145,7 +147,8 @@ fn map_normal(key: KeyEvent, pending: &mut Pending) -> KeyResult {
     if let Some(c) = is_plain_char(key) {
         if c.is_ascii_digit() {
             if c != '0' || pending.count > 0 {
-                pending.count = pending.count.saturating_mul(10) + (c.to_digit(10).unwrap_or(0) as usize);
+                pending.count =
+                    pending.count.saturating_mul(10) + (c.to_digit(10).unwrap_or(0) as usize);
             }
             return KeyResult::None;
         }
@@ -280,8 +283,7 @@ fn operator_char(operator: Operator) -> char {
 
 fn map_insert(key: KeyEvent) -> KeyResult {
     if key.code == KeyCode::Esc
-        || (key.modifiers.contains(KeyModifiers::CONTROL)
-            && matches!(key.code, KeyCode::Char('c')))
+        || (key.modifiers.contains(KeyModifiers::CONTROL) && matches!(key.code, KeyCode::Char('c')))
     {
         return KeyResult::action(Action::ExitInsert);
     }
@@ -307,8 +309,7 @@ fn map_visual(key: KeyEvent, pending: &mut Pending) -> KeyResult {
             .unwrap_or(KeyResult::None);
     }
     if key.code == KeyCode::Esc
-        || (key.modifiers.contains(KeyModifiers::CONTROL)
-            && matches!(key.code, KeyCode::Char('c')))
+        || (key.modifiers.contains(KeyModifiers::CONTROL) && matches!(key.code, KeyCode::Char('c')))
     {
         pending.clear();
         return KeyResult::action(Action::ExitVisual);
@@ -351,8 +352,7 @@ fn map_visual(key: KeyEvent, pending: &mut Pending) -> KeyResult {
 
 fn map_prompt(key: KeyEvent) -> KeyResult {
     if key.code == KeyCode::Esc
-        || (key.modifiers.contains(KeyModifiers::CONTROL)
-            && matches!(key.code, KeyCode::Char('c')))
+        || (key.modifiers.contains(KeyModifiers::CONTROL) && matches!(key.code, KeyCode::Char('c')))
     {
         return KeyResult::action(Action::PromptCancel);
     }
@@ -363,8 +363,9 @@ fn map_prompt(key: KeyEvent) -> KeyResult {
         KeyCode::Right => KeyResult::action(Action::PromptRight),
         KeyCode::Up => KeyResult::action(Action::PromptHistory(true)),
         KeyCode::Down => KeyResult::action(Action::PromptHistory(false)),
-        _ => is_plain_char(key)
-            .map_or(KeyResult::None, |c| KeyResult::action(Action::PromptChar(c))),
+        _ => is_plain_char(key).map_or(KeyResult::None, |c| {
+            KeyResult::action(Action::PromptChar(c))
+        }),
     }
 }
 
@@ -380,7 +381,10 @@ mod tests {
     fn normal_counts_and_operators() {
         let bindings = KeyBindings::default();
         let mut pending = Pending::default();
-        assert_eq!(map_key(Mode::Normal, key('2'), &mut pending, &bindings), KeyResult::None);
+        assert_eq!(
+            map_key(Mode::Normal, key('2'), &mut pending, &bindings),
+            KeyResult::None
+        );
         assert_eq!(pending.count, 2);
         assert_eq!(
             map_key(Mode::Normal, key('d'), &mut pending, &bindings),

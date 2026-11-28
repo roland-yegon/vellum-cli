@@ -205,7 +205,7 @@ mod tests {
     use super::*;
 
     fn buffer() -> Buffer {
-        Buffer::from_str("alpha beta\nalpha gamma\n")
+        Buffer::from_text("alpha beta\nalpha gamma\n")
     }
 
     #[test]
@@ -238,7 +238,10 @@ mod tests {
             vec![(0, 5), (6, 11)]
         );
         // Non-ASCII offsets are byte-based and always land on boundaries.
-        assert_eq!(matches_in_line("Éclair éclair", "éclair", false), vec![(8, 15)]);
+        assert_eq!(
+            matches_in_line("Éclair éclair", "éclair", false),
+            vec![(8, 15)]
+        );
     }
 
     #[test]

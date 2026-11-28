@@ -167,7 +167,10 @@ pub fn parse_command(line: &str) -> Command {
             if let Some(rest) = line.strip_prefix("w ") {
                 return Command::Write(Some(rest.trim().to_owned()));
             }
-            if let Some(rest) = line.strip_prefix("e ").or_else(|| line.strip_prefix("edit ")) {
+            if let Some(rest) = line
+                .strip_prefix("e ")
+                .or_else(|| line.strip_prefix("edit "))
+            {
                 return Command::Edit(rest.trim().to_owned());
             }
             if let Some(sub) = parse_substitute(line) {
@@ -247,7 +250,10 @@ mod tests {
 
     #[test]
     fn named_actions_cover_remappable_commands() {
-        assert_eq!(Action::from_name("SAVE"), Some(Action::Command(Command::Write(None))));
+        assert_eq!(
+            Action::from_name("SAVE"),
+            Some(Action::Command(Command::Write(None)))
+        );
         assert_eq!(Action::from_name("undo"), Some(Action::Undo));
         assert_eq!(Action::from_name("unknown"), None);
     }

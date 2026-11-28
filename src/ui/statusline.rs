@@ -62,7 +62,16 @@ mod tests {
 
     #[test]
     fn handles_a_very_narrow_terminal() {
-        let line = format("INSERT", "x", false, Pos::default(), 1, "Plain", LineEnding::None, 6);
+        let line = format(
+            "INSERT",
+            "x",
+            false,
+            Pos::default(),
+            1,
+            "Plain",
+            LineEnding::None,
+            6,
+        );
         assert!(line.chars().count() <= 6);
     }
 }

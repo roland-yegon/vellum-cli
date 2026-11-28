@@ -53,7 +53,10 @@ impl Cursor {
     }
 
     pub fn sync_goal(&mut self, buffer: &Buffer) {
-        self.goal_col = Some(text::display_col_at(buffer.line_text(self.pos.line), self.pos.col));
+        self.goal_col = Some(text::display_col_at(
+            buffer.line_text(self.pos.line),
+            self.pos.col,
+        ));
     }
 
     fn line_text<'a>(&self, buffer: &'a Buffer) -> &'a str {
@@ -161,16 +164,22 @@ impl Cursor {
                     .unwrap_or(0);
                 let last = offsets.len() - 1;
                 let mut cursor_index = index;
-                if !crossed && index < last && word_class(&current[offsets[index]..offsets[index + 1]]) != Class::Blank {
+                if !crossed
+                    && index < last
+                    && word_class(&current[offsets[index]..offsets[index + 1]]) != Class::Blank
+                {
                     let class = word_class(&current[offsets[index]..offsets[index + 1]]);
                     while cursor_index + 1 < last
-                        && word_class(&current[offsets[cursor_index + 1]..offsets[cursor_index + 2]]) == class
+                        && word_class(
+                            &current[offsets[cursor_index + 1]..offsets[cursor_index + 2]],
+                        ) == class
                     {
                         cursor_index += 1;
                     }
                 }
                 while cursor_index + 1 < last
-                    && word_class(&current[offsets[cursor_index + 1]..offsets[cursor_index + 2]]) == Class::Blank
+                    && word_class(&current[offsets[cursor_index + 1]..offsets[cursor_index + 2]])
+                        == Class::Blank
                 {
                     cursor_index += 1;
                 }
@@ -201,20 +210,17 @@ impl Cursor {
                     .unwrap_or(offsets.len() - 1);
                 let mut cursor_index = index;
                 while cursor_index > 0
-                    && word_class(
-                        &current[offsets[cursor_index - 1]..offsets[cursor_index]],
-                    ) == Class::Blank
+                    && word_class(&current[offsets[cursor_index - 1]..offsets[cursor_index]])
+                        == Class::Blank
                 {
                     cursor_index -= 1;
                 }
                 if cursor_index > 0 {
-                    let class = word_class(
-                        &current[offsets[cursor_index - 1]..offsets[cursor_index]],
-                    );
+                    let class =
+                        word_class(&current[offsets[cursor_index - 1]..offsets[cursor_index]]);
                     while cursor_index > 0
-                        && word_class(
-                            &current[offsets[cursor_index - 1]..offsets[cursor_index]],
-                        ) == class
+                        && word_class(&current[offsets[cursor_index - 1]..offsets[cursor_index]])
+                            == class
                     {
                         cursor_index -= 1;
                     }
@@ -245,14 +251,18 @@ impl Cursor {
                 let last = offsets.len() - 1;
                 let mut cursor_index = if crossed { 0 } else { index + 1 };
                 while cursor_index < last
-                    && word_class(&current[offsets[cursor_index]..offsets[cursor_index + 1]]) == Class::Blank
+                    && word_class(&current[offsets[cursor_index]..offsets[cursor_index + 1]])
+                        == Class::Blank
                 {
                     cursor_index += 1;
                 }
                 if cursor_index < last {
-                    let class = word_class(&current[offsets[cursor_index]..offsets[cursor_index + 1]]);
+                    let class =
+                        word_class(&current[offsets[cursor_index]..offsets[cursor_index + 1]]);
                     while cursor_index + 1 < last
-                        && word_class(&current[offsets[cursor_index + 1]..offsets[cursor_index + 2]]) == class
+                        && word_class(
+                            &current[offsets[cursor_index + 1]..offsets[cursor_index + 2]],
+                        ) == class
                     {
                         cursor_index += 1;
                     }
@@ -297,7 +307,7 @@ mod tests {
 
     #[test]
     fn horizontal_motion_stops_at_line_edges() {
-        let buf = Buffer::from_str("ab\ncd");
+        let buf = Buffer::from_text("ab\ncd");
         let mut cursor = Cursor::new(Pos::new(0, 1));
         cursor.left(&buf, 5);
         assert_eq!(cursor.pos, Pos::new(0, 0));
@@ -307,7 +317,7 @@ mod tests {
 
     #[test]
     fn vertical_motion_preserves_display_column() {
-        let buf = Buffer::from_str("abcdef\n界x\nshort");
+        let buf = Buffer::from_text("abcdef\n界x\nshort");
         let mut cursor = Cursor::new(Pos::new(0, 5));
         cursor.down(&buf, 1);
         assert_eq!(cursor.pos.col, 4); // after the 2-cell character
@@ -317,7 +327,7 @@ mod tests {
 
     #[test]
     fn word_motions_match_vim_semantics() {
-        let buf = Buffer::from_str("one two.three");
+        let buf = Buffer::from_text("one two.three");
         let mut cursor = Cursor::new(Pos::default());
         cursor.word_forward(&buf, 1);
         assert_eq!(cursor.pos.col, 4);
@@ -333,7 +343,7 @@ mod tests {
 
     #[test]
     fn grapheme_motion_never_splits_combining_sequences() {
-        let buf = Buffer::from_str("a\u{0301}bc");
+        let buf = Buffer::from_text("a\u{0301}bc");
         let mut cursor = Cursor::new(Pos::new(0, 3));
         cursor.left(&buf, 1);
         assert_eq!(cursor.pos.col, 0);
@@ -343,7 +353,7 @@ mod tests {
 
     #[test]
     fn cursor_clamps_after_buffer_shrinks() {
-        let buf = Buffer::from_str("a");
+        let buf = Buffer::from_text("a");
         let mut cursor = Cursor::new(Pos::new(80, 80));
         cursor.clamp(&buf);
         assert_eq!(cursor.pos, Pos::new(0, 1));

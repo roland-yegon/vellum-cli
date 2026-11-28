@@ -56,7 +56,7 @@ pub fn read(path: &Path) -> Result<Buffer, FileError> {
     let text = String::from_utf8(bytes).map_err(|_| FileError::InvalidUtf8 {
         path: path.to_path_buf(),
     })?;
-    Ok(Buffer::from_str(&text).with_path(path.to_path_buf()))
+    Ok(Buffer::from_text(&text).with_path(path.to_path_buf()))
 }
 
 /// Saves `buffer` to `path`. Symlinks are followed to their target so the
@@ -127,12 +127,12 @@ pub fn save(buffer: &Buffer, path: &Path, options: &SaveOptions) -> Result<(), F
 
 fn resolve_target(path: &Path) -> Result<PathBuf, FileError> {
     match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_type().is_symlink() => fs::canonicalize(path).map_err(|error| {
-            FileError::Symlink {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            fs::canonicalize(path).map_err(|error| FileError::Symlink {
                 path: path.to_path_buf(),
                 message: format!("broken or unresolvable link: {error}"),
-            }
-        }),
+            })
+        }
         Ok(_) => Ok(path.to_path_buf()),
         Err(error)
             if matches!(
@@ -181,11 +181,7 @@ fn write_temp(
 ) -> Result<PathBuf, FileError> {
     for attempt in 0..64 {
         let sequence = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let name = format!(
-            ".vellum-{}-{}-{attempt}.tmp",
-            std::process::id(),
-            sequence
-        );
+        let name = format!(".vellum-{}-{}-{attempt}.tmp", std::process::id(), sequence);
         let temp = parent.join(name);
         let mut file = match OpenOptions::new()
             .write(true)
@@ -276,7 +272,7 @@ mod tests {
     fn save_creates_new_files_and_clears_no_data() {
         let dir = TestDir::new();
         let path = dir.join("new file ü.txt");
-        let buffer = Buffer::from_str("hello\n");
+        let buffer = Buffer::from_text("hello\n");
         save(&buffer, &path, &SaveOptions::default()).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"hello\n");
         assert!(!dir.join(".vellum-1-0-0.tmp").exists());
@@ -294,12 +290,22 @@ mod tests {
         save(&buffer, &link, &SaveOptions::default()).unwrap();
         assert_eq!(fs::read(&target).unwrap(), b"old");
         assert_eq!(fs::read(&link).unwrap(), b"old");
-        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
 
         // Editing the resolved buffer writes through to the target.
         let resolved = read(&fs::canonicalize(&link).unwrap()).unwrap();
         save(&resolved, &link, &SaveOptions::default()).unwrap();
-        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
     }
 
     #[test]
@@ -307,7 +313,7 @@ mod tests {
         let dir = TestDir::new();
         let path = dir.join("notes.txt");
         fs::write(&path, "original").unwrap();
-        let buffer = Buffer::from_str("changed");
+        let buffer = Buffer::from_text("changed");
         save(
             &buffer,
             &path,
@@ -327,7 +333,7 @@ mod tests {
         let blocker = dir.join("blocker");
         fs::write(&blocker, "not a directory").unwrap();
         let path = blocker.join("child.txt");
-        let buffer = Buffer::from_str("data");
+        let buffer = Buffer::from_text("data");
         let error = save(&buffer, &path, &SaveOptions::default()).unwrap_err();
         assert!(error.to_string().contains("parent directory"));
         assert_eq!(fs::read(&blocker).unwrap(), b"not a directory");
@@ -347,7 +353,12 @@ mod tests {
         let path = dir.join("script.sh");
         fs::write(&path, "#!/bin/sh\n").unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-        save(&Buffer::from_str("#!/bin/bash\n"), &path, &SaveOptions::default()).unwrap();
+        save(
+            &Buffer::from_text("#!/bin/bash\n"),
+            &path,
+            &SaveOptions::default(),
+        )
+        .unwrap();
         assert_eq!(
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o755

@@ -100,11 +100,9 @@ pub fn byte_at_display_col(s: &str, target_col: usize) -> usize {
 /// injection from file contents.
 pub fn display_text(s: &str, tab_width: usize) -> Cow<'_, str> {
     let tab_width = tab_width.max(1);
-    let needs_changes = s.chars().any(|c| {
-        c == '\t'
-            || (c.is_control() && c != '\n' && c != '\r')
-            || c == '\u{00ad}'
-    });
+    let needs_changes = s
+        .chars()
+        .any(|c| c == '\t' || (c.is_control() && c != '\n' && c != '\r') || c == '\u{00ad}');
     if !needs_changes {
         return Cow::Borrowed(s);
     }
@@ -139,9 +137,9 @@ fn control_repr(c: char) -> &'static str {
     match c as u32 {
         0..=31 => {
             const NAMES: [&str; 32] = [
-                "^@", "^A", "^B", "^C", "^D", "^E", "^F", "^G", "^H", "^I", "^J", "^K", "^L",
-                "^M", "^N", "^O", "^P", "^Q", "^R", "^S", "^T", "^U", "^V", "^W", "^X", "^Y",
-                "^Z", "^[", "^\\", "^]", "^^", "^_",
+                "^@", "^A", "^B", "^C", "^D", "^E", "^F", "^G", "^H", "^I", "^J", "^K", "^L", "^M",
+                "^N", "^O", "^P", "^Q", "^R", "^S", "^T", "^U", "^V", "^W", "^X", "^Y", "^Z", "^[",
+                "^\\", "^]", "^^", "^_",
             ];
             NAMES[c as usize]
         }

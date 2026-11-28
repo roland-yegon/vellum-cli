@@ -10,4 +10,5 @@ pub mod file;
 pub mod input;
 pub mod search;
 pub mod syntax;
+pub mod terminal;
 pub mod ui;

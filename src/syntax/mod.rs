@@ -122,11 +122,14 @@ const PLAIN: Rules = Rules {
 const RUST: Rules = Rules {
     keywords: &[
         "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
-        "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod",
-        "move", "mut", "pub", "ref", "return", "self", "Self", "static", "struct", "super",
-        "trait", "true", "type", "unsafe", "use", "where", "while",
+        "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move",
+        "mut", "pub", "ref", "return", "self", "Self", "static", "struct", "super", "trait",
+        "true", "type", "unsafe", "use", "where", "while",
     ],
-    types: &["bool", "char", "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "str", "String", "Vec", "Option", "Result"],
+    types: &[
+        "bool", "char", "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64",
+        "u128", "usize", "f32", "f64", "str", "String", "Vec", "Option", "Result",
+    ],
     line_comment: Some("//"),
     block_comment: Some(("/*", "*/")),
     quotes: &['"', '\''],
@@ -138,10 +141,12 @@ const C: Rules = Rules {
     keywords: &[
         "auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else",
         "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long", "register",
-        "restrict", "return", "short", "signed", "sizeof", "static", "struct", "switch",
-        "typedef", "union", "unsigned", "void", "volatile", "while",
+        "restrict", "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef",
+        "union", "unsigned", "void", "volatile", "while",
     ],
-    types: &["bool", "size_t", "ssize_t", "uint8_t", "int32_t", "FILE", "NULL"],
+    types: &[
+        "bool", "size_t", "ssize_t", "uint8_t", "int32_t", "FILE", "NULL",
+    ],
     line_comment: Some("//"),
     block_comment: Some(("/*", "*/")),
     quotes: &['"', '\''],
@@ -153,10 +158,12 @@ const PYTHON: Rules = Rules {
     keywords: &[
         "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del",
         "elif", "else", "except", "False", "finally", "for", "from", "global", "if", "import",
-        "in", "is", "lambda", "None", "nonlocal", "not", "or", "pass", "raise", "return",
-        "True", "try", "while", "with", "yield",
+        "in", "is", "lambda", "None", "nonlocal", "not", "or", "pass", "raise", "return", "True",
+        "try", "while", "with", "yield",
     ],
-    types: &["int", "str", "float", "bool", "list", "dict", "tuple", "set", "bytes", "self"],
+    types: &[
+        "int", "str", "float", "bool", "list", "dict", "tuple", "set", "bytes", "self",
+    ],
     line_comment: Some("#"),
     block_comment: None,
     quotes: &['"', '\''],
@@ -166,13 +173,50 @@ const PYTHON: Rules = Rules {
 
 const JAVASCRIPT: Rules = Rules {
     keywords: &[
-        "await", "break", "case", "catch", "class", "const", "continue", "default", "delete",
-        "do", "else", "export", "extends", "false", "finally", "for", "from", "function", "if",
-        "import", "in", "instanceof", "let", "new", "null", "of", "return", "static", "super",
-        "switch", "this", "throw", "true", "try", "typeof", "undefined", "var", "void", "while",
+        "await",
+        "break",
+        "case",
+        "catch",
+        "class",
+        "const",
+        "continue",
+        "default",
+        "delete",
+        "do",
+        "else",
+        "export",
+        "extends",
+        "false",
+        "finally",
+        "for",
+        "from",
+        "function",
+        "if",
+        "import",
+        "in",
+        "instanceof",
+        "let",
+        "new",
+        "null",
+        "of",
+        "return",
+        "static",
+        "super",
+        "switch",
+        "this",
+        "throw",
+        "true",
+        "try",
+        "typeof",
+        "undefined",
+        "var",
+        "void",
+        "while",
         "yield",
     ],
-    types: &["Array", "Boolean", "Date", "Error", "Map", "Number", "Object", "Promise", "Set", "String"],
+    types: &[
+        "Array", "Boolean", "Date", "Error", "Map", "Number", "Object", "Promise", "Set", "String",
+    ],
     line_comment: Some("//"),
     block_comment: Some(("/*", "*/")),
     quotes: &['"', '\'', '`'],
@@ -309,7 +353,10 @@ fn emit(tokens: &mut Vec<Token>, start: usize, end: usize, kind: TokenKind) {
 }
 
 fn find_bytes(haystack: &str, needle: &str, from: usize) -> Option<usize> {
-    haystack.get(from..)?.find(needle).map(|offset| from + offset)
+    haystack
+        .get(from..)?
+        .find(needle)
+        .map(|offset| from + offset)
 }
 
 fn scan_line(text: &str, mut state: State, rules: &Rules) -> (Vec<Token>, State) {
@@ -514,7 +561,7 @@ mod tests {
 
     #[test]
     fn highlights_rust_keywords_strings_and_comments() {
-        let buffer = Buffer::from_str("fn main() { let x = \"hi\"; } // note");
+        let buffer = Buffer::from_text("fn main() { let x = \"hi\"; } // note");
         let mut highlighter = Highlighter::new(Language::Rust);
         let tokens = highlighter.tokens(&buffer, 0);
         assert!(kinds(&tokens).contains(&TokenKind::Keyword));
@@ -524,9 +571,12 @@ mod tests {
 
     #[test]
     fn tracks_block_comments_across_lines() {
-        let buffer = Buffer::from_str("/* start\nmiddle\nend */ fn f() {}");
+        let buffer = Buffer::from_text("/* start\nmiddle\nend */ fn f() {}");
         let mut highlighter = Highlighter::new(Language::C);
-        assert_eq!(kinds(&highlighter.tokens(&buffer, 1)), vec![TokenKind::Comment]);
+        assert_eq!(
+            kinds(&highlighter.tokens(&buffer, 1)),
+            vec![TokenKind::Comment]
+        );
         let last = highlighter.tokens(&buffer, 2);
         assert_eq!(last[0].kind, TokenKind::Comment);
         assert!(kinds(&last).contains(&TokenKind::Function));
@@ -534,18 +584,24 @@ mod tests {
 
     #[test]
     fn tracks_python_triple_quoted_strings() {
-        let buffer = Buffer::from_str("\"\"\"doc\nmore\n\"\"\"\nvalue = 1");
+        let buffer = Buffer::from_text("\"\"\"doc\nmore\n\"\"\"\nvalue = 1");
         let mut highlighter = Highlighter::new(Language::Python);
-        assert_eq!(kinds(&highlighter.tokens(&buffer, 1)), vec![TokenKind::String]);
+        assert_eq!(
+            kinds(&highlighter.tokens(&buffer, 1)),
+            vec![TokenKind::String]
+        );
         let tokens = highlighter.tokens(&buffer, 3);
         assert!(kinds(&tokens).contains(&TokenKind::Number));
     }
 
     #[test]
     fn invalidation_recomputes_state_after_edit() {
-        let mut buffer = Buffer::from_str("/* comment\nstill comment\n");
+        let mut buffer = Buffer::from_text("/* comment\nstill comment\n");
         let mut highlighter = Highlighter::new(Language::Rust);
-        assert_eq!(kinds(&highlighter.tokens(&buffer, 1)), vec![TokenKind::Comment]);
+        assert_eq!(
+            kinds(&highlighter.tokens(&buffer, 1)),
+            vec![TokenKind::Comment]
+        );
         buffer.insert(crate::editor::Pos::new(0, 0), "*/");
         highlighter.invalidate_from(0);
         let tokens = highlighter.tokens(&buffer, 1);
@@ -554,8 +610,11 @@ mod tests {
 
     #[test]
     fn markdown_headings_are_highlighted() {
-        let buffer = Buffer::from_str("# Title\ntext");
+        let buffer = Buffer::from_text("# Title\ntext");
         let mut highlighter = Highlighter::new(Language::Markdown);
-        assert_eq!(kinds(&highlighter.tokens(&buffer, 0)), vec![TokenKind::Heading]);
+        assert_eq!(
+            kinds(&highlighter.tokens(&buffer, 0)),
+            vec![TokenKind::Heading]
+        );
     }
 }

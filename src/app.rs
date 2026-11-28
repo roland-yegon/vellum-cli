@@ -13,7 +13,7 @@ use crate::{
         Pending, PromptKind, map_key,
     },
     search::{self, Match},
-    syntax::{Highlighter, Language},
+    syntax::{Highlighter, Language, Token},
     ui::{MessageLog, Viewport},
 };
 
@@ -41,6 +41,8 @@ impl PromptState {
 struct SearchState {
     query: String,
     enabled: bool,
+    /// The match last jumped to; `n`/`N` continue from it.
+    current: Option<Match>,
 }
 
 /// The editor application. All state changes flow through `handle_key` or
@@ -66,9 +68,7 @@ pub struct App {
 
 impl App {
     pub fn new(config: Config, buffer: Buffer) -> Self {
-        let language = buffer
-            .path()
-            .map_or(Language::Plain, Language::detect);
+        let language = buffer.path().map_or(Language::Plain, Language::detect);
         let highlighter = Highlighter::new(language);
         let bindings = KeyBindings::from_config(&config.keymap);
         Self {
@@ -128,6 +128,12 @@ impl App {
 
     pub fn highlighter_mut(&mut self) -> &mut Highlighter {
         &mut self.highlighter
+    }
+
+    /// Tokenises a line while borrowing the two required fields separately.
+    pub fn tokens_for_line(&mut self, line: usize) -> Vec<Token> {
+        let buffer = self.editor.buffer();
+        self.highlighter.tokens(buffer, line)
     }
 
     pub fn search_query(&self) -> &str {
@@ -193,6 +199,7 @@ impl App {
         self.editor.cursor_mut().pos = end;
         self.editor.commit_change();
         self.invalidate_edits(0);
+        self.search.current = None;
         self.insert_typed = matches!(self.mode, Mode::Insert);
         self.messages.info(format!("Pasted {} bytes", pasted.len()));
     }
@@ -211,19 +218,23 @@ impl App {
         if mutation {
             let line = self.editor.pos().line;
             self.invalidate_edits(line);
+            self.search.current = None;
         }
     }
 
     fn dispatch(&mut self, action: Action) {
         match action {
             Action::Motion(motion, count) => self.move_cursor(motion, count),
-            Action::Operator(operator, motion, count) => self.apply_operator(operator, motion, count),
+            Action::Operator(operator, motion, count) => {
+                self.apply_operator(operator, motion, count)
+            }
             Action::EnterInsert(at) => self.enter_insert(at),
             Action::ExitInsert => self.exit_insert(),
             Action::EnterVisual(kind) => {
                 self.mode = Mode::Visual(kind);
                 let pos = self.editor.pos();
-                self.editor.set_selection(Some(Selection::new(pos, pos, kind)));
+                self.editor
+                    .set_selection(Some(Selection::new(pos, pos, kind)));
             }
             Action::ExitVisual => {
                 self.editor.set_selection(None);
@@ -242,7 +253,8 @@ impl App {
             Action::ReplaceSelection(ch) => self.replace_selection(ch),
             Action::CopyClipboard => {
                 self.clipboard_request = Some(self.clipboard.clone());
-                self.messages.info("Yank register sent to terminal clipboard");
+                self.messages
+                    .info("Yank register sent to terminal clipboard");
             }
             Action::Undo => {
                 if self.editor.undo() {
@@ -299,13 +311,15 @@ impl App {
     }
 
     fn invalidate_edits(&mut self, line: usize) {
-        self.highlighter.invalidate_from(line.min(self.editor.buffer().line_count()));
+        self.highlighter
+            .invalidate_from(line.min(self.editor.buffer().line_count()));
     }
 
     fn sync_after_history(&mut self) {
         self.mode = Mode::Normal;
         self.editor.set_selection(None);
         self.highlighter.reset();
+        self.search.current = None;
     }
 
     fn move_cursor(&mut self, motion: Motion, count: usize) {
@@ -387,7 +401,8 @@ impl App {
             Operator::Delete => {
                 self.editor.perform(|editor| editor.delete_text(start, end));
                 self.editor.cursor_mut().pos = start;
-                self.editor.with_cursor(|cursor, buffer| cursor.clamp(buffer));
+                self.editor
+                    .with_cursor(|cursor, buffer| cursor.clamp(buffer));
                 self.editor.set_selection(None);
                 self.messages.info("Deleted");
             }
@@ -395,7 +410,8 @@ impl App {
                 self.editor.begin_change();
                 self.editor.delete_text(start, end);
                 self.editor.cursor_mut().pos = start;
-                self.editor.with_cursor(|cursor, buffer| cursor.clamp(buffer));
+                self.editor
+                    .with_cursor(|cursor, buffer| cursor.clamp(buffer));
                 self.mode = Mode::Insert;
                 self.insert_typed = false;
                 self.pending.clear();
@@ -403,7 +419,8 @@ impl App {
             Operator::Yank => {
                 let text = editor::selection::slice_range(self.editor.buffer(), start, end);
                 self.clipboard = text;
-                self.messages.info(format!("Yanked {} bytes", self.clipboard.len()));
+                self.messages
+                    .info(format!("Yanked {} bytes", self.clipboard.len()));
                 self.pending.clear();
             }
         }
@@ -441,7 +458,8 @@ impl App {
             self.editor.insert_text(insertion_at, "\n");
         }
         self.editor.cursor_mut().pos = target;
-        self.editor.with_cursor(|cursor, buffer| cursor.clamp(buffer));
+        self.editor
+            .with_cursor(|cursor, buffer| cursor.clamp(buffer));
         self.mode = Mode::Insert;
         self.insert_typed = false;
         self.pending.clear();
@@ -504,7 +522,10 @@ impl App {
             Pos::new(start.line, start.col + inserted.len())
         } else {
             let tail = inserted.rsplit('\n').next().unwrap_or_default();
-            Pos::new(start.line + newlines, tail.strip_prefix('\r').unwrap_or(tail).len())
+            Pos::new(
+                start.line + newlines,
+                tail.strip_prefix('\r').unwrap_or(tail).len(),
+            )
         }
     }
 
@@ -538,8 +559,7 @@ impl App {
             let end = Pos::new(pos.line, text::next_grapheme(line, pos.col));
             self.editor.delete_text(pos, end);
         } else if pos.line + 1 < self.editor.buffer().line_count() {
-            self.editor
-                .delete_text(pos, Pos::new(pos.line + 1, 0));
+            self.editor.delete_text(pos, Pos::new(pos.line + 1, 0));
         }
         if !matches!(self.mode, Mode::Insert) {
             self.editor.commit_change();
@@ -598,7 +618,8 @@ impl App {
         };
         let (start, end) = selection.range(self.editor.buffer());
         self.clipboard = editor::selection::slice_range(self.editor.buffer(), start, end);
-        self.messages.info(format!("Yanked {} bytes", self.clipboard.len()));
+        self.messages
+            .info(format!("Yanked {} bytes", self.clipboard.len()));
         self.mode = Mode::Normal;
         self.editor.set_selection(None);
     }
@@ -690,7 +711,10 @@ impl App {
         if let Some(prompt) = &mut self.prompt {
             if prompt.cursor > 0 {
                 let text = &prompt.text[..prompt.cursor];
-                let start = text.chars().next_back().map_or(0, |c| prompt.cursor - c.len_utf8());
+                let start = text
+                    .chars()
+                    .next_back()
+                    .map_or(0, |c| prompt.cursor - c.len_utf8());
                 prompt.text.drain(start..prompt.cursor);
                 prompt.cursor = start;
             }
@@ -771,7 +795,8 @@ impl App {
         match command {
             Command::Quit(force) => {
                 if self.editor.buffer().is_modified() && !force {
-                    self.messages.error("Unsaved changes: use :q! to discard or :w to save");
+                    self.messages
+                        .error("Unsaved changes: use :q! to discard or :w to save");
                 } else {
                     self.quit = true;
                 }
@@ -789,7 +814,8 @@ impl App {
             }
             Command::Edit(path) => {
                 if self.editor.buffer().is_modified() {
-                    self.messages.error("Unsaved changes: save or discard them before :e");
+                    self.messages
+                        .error("Unsaved changes: save or discard them before :e");
                 } else {
                     self.open_file(Path::new(&path));
                 }
@@ -806,7 +832,8 @@ impl App {
             }
             Command::Copy => {
                 self.clipboard_request = Some(self.clipboard.clone());
-                self.messages.info("Yank register sent to terminal clipboard");
+                self.messages
+                    .info("Yank register sent to terminal clipboard");
             }
             Command::Invalid(text) => self.messages.error(format!("Unknown command: {text}")),
         }
@@ -837,7 +864,8 @@ impl App {
                 editor.apply_change(change);
             }
         });
-        self.editor.with_cursor(|cursor, buffer| cursor.clamp(buffer));
+        self.editor
+            .with_cursor(|cursor, buffer| cursor.clamp(buffer));
         self.highlighter.invalidate_from(line);
         self.messages.info("Substitution complete");
     }
@@ -849,16 +877,12 @@ impl App {
         }
         self.search.query = query.to_owned();
         self.search.enabled = true;
-        let from = if direction == Direction::Forward {
-            let pos = self.editor.pos();
-            let line = self.editor.buffer().line_text(pos.line);
-            Pos::new(pos.line, text::next_grapheme(line, pos.col))
-        } else {
-            self.editor.pos()
-        };
+        self.search.current = None;
+        let from = self.editor.pos();
+        let query = self.search.query.clone();
         match search::find_next_or_previous(
             self.editor.buffer(),
-            query,
+            &query,
             from,
             self.config.search.ignore_case,
             self.config.search.wrap,
@@ -877,25 +901,19 @@ impl App {
             self.messages.error("No search pattern");
             return;
         }
-        let pos = self.editor.pos();
-        let from = if backwards {
-            pos
-        } else {
-            let line = self.editor.buffer().line_text(pos.line);
-            Pos::new(pos.line, text::next_grapheme(line, pos.col))
+        let from = match self.search.current {
+            Some(current) if backwards => current.start,
+            Some(current) => current.end,
+            None => self.editor.pos(),
         };
-        let direction = if backwards {
-            Direction::Backward
-        } else {
-            Direction::Forward
-        };
+        let query = self.search.query.clone();
         match search::find_next_or_previous(
             self.editor.buffer(),
-            &self.search.query.clone(),
+            &query,
             from,
             self.config.search.ignore_case,
             self.config.search.wrap,
-            direction == Direction::Backward,
+            backwards,
         ) {
             Some(found) => self.goto_match(found),
             None => self.messages.error("No more matches"),
@@ -906,6 +924,7 @@ impl App {
         self.editor.cursor_mut().pos = found.start;
         self.editor
             .with_cursor(|cursor, buffer| cursor.sync_goal(buffer));
+        self.search.current = Some(found);
     }
 
     /// Opens a file, discarding current undo history (a fresh document).
@@ -916,6 +935,7 @@ impl App {
                 self.highlighter.reset();
                 self.editor.reset(buffer);
                 self.search.enabled = false;
+                self.search.current = None;
                 self.messages.info(format!("Opened {}", path.display()));
             }
             Err(error) => self.report_file_error(&error),

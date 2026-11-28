@@ -115,7 +115,7 @@ impl Buffer {
         }
     }
 
-    pub fn from_str(text: &str) -> Self {
+    pub fn from_text(text: &str) -> Self {
         Self {
             lines: parse_lines(text),
             path: None,
@@ -185,7 +185,8 @@ impl Buffer {
     /// Full document text with original line endings.
     pub fn text(&self) -> String {
         let mut out = String::new();
-        self.write_to(&mut out).expect("writing to a String cannot fail");
+        self.write_to(&mut out)
+            .expect("writing to a String cannot fail");
         out
     }
 
@@ -266,7 +267,8 @@ impl Buffer {
         }
 
         let removed = self.lines[from.line..=to.line].to_vec();
-        let mut text = String::with_capacity(removed[0].text.len() + removed.last().unwrap().text.len());
+        let mut text =
+            String::with_capacity(removed[0].text.len() + removed.last().unwrap().text.len());
         text.push_str(&removed[0].text[..from.col]);
         text.push_str(&removed[removed.len() - 1].text[to.col..]);
         let inserted = vec![Line::new(text, removed[removed.len() - 1].ending)];
@@ -354,9 +356,7 @@ pub fn parse_lines(text: &str) -> Vec<Line> {
             lines.push(Line::new(chunk, LineEnding::None));
         }
     }
-    if text.is_empty() {
-        lines.push(Line::empty());
-    } else if text.ends_with('\n') {
+    if text.is_empty() || text.ends_with('\n') {
         lines.push(Line::empty());
     }
     lines
@@ -368,7 +368,7 @@ mod tests {
 
     #[test]
     fn parses_lf_crlf_and_mixed_endings() {
-        let buf = Buffer::from_str("a\nb\r\nc");
+        let buf = Buffer::from_text("a\nb\r\nc");
         assert_eq!(buf.line_count(), 3);
         assert_eq!(buf.line_text(0), "a");
         assert_eq!(buf.line(0).unwrap().ending, LineEnding::Lf);
@@ -379,16 +379,16 @@ mod tests {
 
     #[test]
     fn trailing_newline_creates_final_empty_line() {
-        let buf = Buffer::from_str("a\n");
+        let buf = Buffer::from_text("a\n");
         assert_eq!(buf.line_count(), 2);
         assert_eq!(buf.line_text(1), "");
         assert_eq!(buf.text(), "a\n");
-        assert_eq!(Buffer::from_str("").line_count(), 1);
+        assert_eq!(Buffer::from_text("").line_count(), 1);
     }
 
     #[test]
     fn insert_handles_utf8_and_multiline_text() {
-        let mut buf = Buffer::from_str("hllo");
+        let mut buf = Buffer::from_text("hllo");
         let change = buf.insert(Pos::new(0, 1), "é\nw");
         assert_eq!(buf.text(), "hé\nwllo");
         assert_eq!(buf.line(0).unwrap().ending, LineEnding::Lf);
@@ -400,14 +400,14 @@ mod tests {
 
     #[test]
     fn insert_preserves_crlf_when_used() {
-        let mut buf = Buffer::from_str("ab");
+        let mut buf = Buffer::from_text("ab");
         buf.insert(Pos::new(0, 1), "x\r\ny");
         assert_eq!(buf.text(), "ax\r\nyb");
     }
 
     #[test]
     fn delete_across_lines_preserves_right_line_ending() {
-        let mut buf = Buffer::from_str("abc\r\ndef\r\nghi");
+        let mut buf = Buffer::from_text("abc\r\ndef\r\nghi");
         let change = buf.delete_range(Pos::new(0, 2), Pos::new(2, 1));
         assert_eq!(buf.text(), "abhi");
         assert_eq!(buf.line(0).unwrap().ending, LineEnding::None);
@@ -417,7 +417,7 @@ mod tests {
 
     #[test]
     fn delete_line_never_leaves_zero_lines() {
-        let mut buf = Buffer::from_str("only");
+        let mut buf = Buffer::from_text("only");
         let change = buf.delete_line(0);
         assert!(buf.is_empty_document());
         buf.apply_backward(&change);
@@ -426,7 +426,7 @@ mod tests {
 
     #[test]
     fn replace_range_deletes_then_inserts() {
-        let mut buf = Buffer::from_str("hello world");
+        let mut buf = Buffer::from_text("hello world");
         let changes = buf.replace_range(Pos::new(0, 6), Pos::new(0, 11), "Rust");
         assert_eq!(changes.len(), 2);
         assert_eq!(buf.text(), "hello Rust");

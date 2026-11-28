@@ -199,7 +199,7 @@ mod tests {
 
     #[test]
     fn perform_groups_multiple_changes() {
-        let mut editor = Editor::new(Buffer::from_str("abc"), 10);
+        let mut editor = Editor::new(Buffer::from_text("abc"), 10);
         editor.perform(|editor| {
             editor.insert_text(Pos::new(0, 0), "!");
             editor.delete_text(Pos::new(0, 1), Pos::new(0, 4));
@@ -211,7 +211,7 @@ mod tests {
 
     #[test]
     fn standalone_edits_are_individual_undo_steps() {
-        let mut editor = Editor::new(Buffer::from_str("x"), 10);
+        let mut editor = Editor::new(Buffer::from_text("x"), 10);
         editor.insert_text(Pos::new(0, 1), "y");
         editor.insert_text(Pos::new(0, 2), "z");
         assert_eq!(editor.buffer().text(), "xyz");

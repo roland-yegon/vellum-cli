@@ -152,7 +152,9 @@ mod tests {
         let bindings = KeyBindings::from_config(&map);
         assert_eq!(
             bindings.action_for(key(KeyCode::Char('s'), KeyModifiers::CONTROL)),
-            Some(Action::Command(super::super::commands::Command::Write(None)))
+            Some(Action::Command(super::super::commands::Command::Write(
+                None
+            )))
         );
         assert_eq!(
             bindings.action_for(key(KeyCode::Char('s'), KeyModifiers::NONE)),

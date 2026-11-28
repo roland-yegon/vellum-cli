@@ -128,7 +128,7 @@ mod tests {
 
     #[test]
     fn undo_redo_restores_text_and_cursor() {
-        let mut buf = Buffer::from_str("abcd");
+        let mut buf = Buffer::from_text("abcd");
         let change = buf.insert(Pos::new(0, 2), "XY");
         let tx = transaction(&mut buf, Pos::new(0, 2), change, Pos::new(0, 4));
         let mut history = History::new(10);
@@ -142,7 +142,7 @@ mod tests {
 
     #[test]
     fn grouped_transaction_undoes_in_reverse_order() {
-        let mut buf = Buffer::from_str("");
+        let mut buf = Buffer::from_text("");
         let mut tx = Transaction::new(Pos::new(0, 0), Pos::new(0, 0));
         let first = buf.insert(Pos::new(0, 0), "a\n");
         buf.apply_forward(&first);
@@ -165,7 +165,11 @@ mod tests {
         let mut history = History::new(2);
         for i in 0..3 {
             let mut tx = Transaction::new(Pos::default(), Pos::default());
-            tx.push(Change::new(i, vec![], vec![super::super::buffer::Line::empty()]));
+            tx.push(Change::new(
+                i,
+                vec![],
+                vec![super::super::buffer::Line::empty()],
+            ));
             history.commit(tx);
         }
         assert_eq!(history.len(), 2);
@@ -174,7 +178,7 @@ mod tests {
 
     #[test]
     fn cursor_clamps_to_restored_buffer() {
-        let mut buf = Buffer::from_str("long line");
+        let mut buf = Buffer::from_text("long line");
         let change = buf.delete_range(Pos::new(0, 4), Pos::new(0, 9));
         let tx = transaction(&mut buf, Pos::new(0, 8), change, Pos::new(0, 4));
         let mut history = History::new(5);

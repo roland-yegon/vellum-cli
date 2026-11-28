@@ -4,8 +4,7 @@ pub mod theme;
 
 use std::{
     collections::BTreeMap,
-    env, fs,
-    io,
+    env, fs, io,
     path::{Path, PathBuf},
 };
 
@@ -210,11 +209,15 @@ mod tests {
 
     #[test]
     fn invalid_values_are_rejected() {
-        let mut config = Config::default();
-        config.tab_width = 0;
+        let config = Config {
+            tab_width: 0,
+            ..Config::default()
+        };
         assert!(config.validate().is_err());
-        config.tab_width = 4;
-        config.theme = "neon".to_owned();
+        let config = Config {
+            theme: "neon".to_owned(),
+            ..Config::default()
+        };
         assert!(config.validate().is_err());
     }
 
