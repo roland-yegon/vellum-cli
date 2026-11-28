@@ -274,7 +274,9 @@ The executable is `target/release/vellum`.
 
 `make dist` writes deterministic
 `dist/vellum-0.2.1-x86_64-unknown-linux-gnu.tar.gz` and
-`dist/vellum-0.2.1-x86_64-unknown-linux-gnu.tar.gz.sha256`.
+`dist/vellum-0.2.1-x86_64-unknown-linux-gnu.tar.gz.sha256`. The installer verifies
+the published checksum, and the Arch package pins the checksum of the actual
+published archive rather than a local rebuild.
 
 ## Scope and limitations
 
