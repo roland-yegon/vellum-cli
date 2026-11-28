@@ -19,11 +19,13 @@ impl Viewport {
         Self::default()
     }
 
-    /// Scrolls vertically and horizontally so the cursor is visible.
-    pub fn ensure_visible(&mut self, line: usize, display_col: usize) {
+    /// Scrolls vertically and horizontally so the cursor and its whole
+    /// grapheme cluster are visible.
+    pub fn ensure_visible(&mut self, line: usize, display_col: usize, width: usize) {
         if self.rows == 0 || self.cols == 0 {
             return;
         }
+        let width = width.max(1);
         if line < self.top {
             self.top = line;
         } else if line >= self.top + self.rows {
@@ -31,8 +33,8 @@ impl Viewport {
         }
         if display_col < self.left {
             self.left = display_col;
-        } else if display_col >= self.left + self.cols {
-            self.left = display_col + 1 - self.cols;
+        } else if display_col.saturating_add(width) > self.left.saturating_add(self.cols) {
+            self.left = display_col.saturating_add(width).saturating_sub(self.cols);
         }
     }
 
@@ -53,10 +55,10 @@ mod tests {
             rows: 5,
             cols: 10,
         };
-        view.ensure_visible(9, 12);
+        view.ensure_visible(9, 12, 1);
         assert_eq!(view.top, 5);
         assert_eq!(view.left, 3);
-        view.ensure_visible(4, 2);
+        view.ensure_visible(4, 2, 1);
         assert_eq!(view.top, 4);
         assert_eq!(view.left, 2);
     }
@@ -64,8 +66,20 @@ mod tests {
     #[test]
     fn zero_sized_viewport_does_not_scroll() {
         let mut view = Viewport::default();
-        view.ensure_visible(99, 99);
+        view.ensure_visible(99, 99, 1);
         assert_eq!(view, Viewport::default());
+    }
+
+    #[test]
+    fn scrolls_to_fit_the_whole_wide_cluster() {
+        let mut view = Viewport {
+            top: 0,
+            left: 0,
+            rows: 5,
+            cols: 12,
+        };
+        view.ensure_visible(0, 11, 2);
+        assert_eq!(view.left, 1);
     }
 
     #[test]
@@ -76,10 +90,10 @@ mod tests {
             rows: 2,
             cols: 2,
         };
-        view.ensure_visible(0, 0);
+        view.ensure_visible(0, 0, 1);
         assert_eq!(view.top, 0);
         assert_eq!(view.left, 0);
-        view.ensure_visible(1, 1);
+        view.ensure_visible(1, 1, 1);
         assert_eq!(view.top, 0);
         assert_eq!(view.left, 0);
     }

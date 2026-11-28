@@ -25,6 +25,7 @@ pub struct Cursor {
     pub pos: Pos,
     /// `None` until a horizontal motion or `sync_goal` establishes a target.
     goal_col: Option<usize>,
+    tab_width: usize,
 }
 
 impl Default for Cursor {
@@ -38,13 +39,25 @@ impl Cursor {
         Self {
             pos,
             goal_col: None,
+            tab_width: 4,
         }
+    }
+
+    /// Keeps vertical motion and horizontal scrolling consistent with the
+    /// renderer's tab expansion.
+    pub fn set_tab_width(&mut self, tab_width: usize) {
+        self.tab_width = tab_width.max(1);
     }
 
     /// Desired display column for vertical motion.
     pub fn goal_col(&self, buffer: &Buffer) -> usize {
-        self.goal_col
-            .unwrap_or_else(|| text::display_col_at(buffer.line_text(self.pos.line), self.pos.col))
+        self.goal_col.unwrap_or_else(|| {
+            text::display_col_at_with_tab(
+                buffer.line_text(self.pos.line),
+                self.pos.col,
+                self.tab_width,
+            )
+        })
     }
 
     pub fn clamp(&mut self, buffer: &Buffer) {
@@ -53,9 +66,10 @@ impl Cursor {
     }
 
     pub fn sync_goal(&mut self, buffer: &Buffer) {
-        self.goal_col = Some(text::display_col_at(
+        self.goal_col = Some(text::display_col_at_with_tab(
             buffer.line_text(self.pos.line),
             self.pos.col,
+            self.tab_width,
         ));
     }
 
@@ -99,20 +113,28 @@ impl Cursor {
             self.goal_col = Some(goal);
             self.pos.line = line;
             let current = self.line_text(buffer);
-            self.pos.col =
-                text::snap_to_grapheme(current, text::byte_at_display_col(current, goal));
+            self.pos.col = text::snap_to_grapheme(
+                current,
+                text::byte_at_display_col_with_tab(current, goal, self.tab_width),
+            );
         }
     }
 
     pub fn down(&mut self, buffer: &Buffer, count: usize) {
-        let line = (self.pos.line + count.max(1)).min(buffer.line_count() - 1);
+        let line = self
+            .pos
+            .line
+            .saturating_add(count.max(1))
+            .min(buffer.line_count() - 1);
         if line != self.pos.line {
             let goal = self.goal_col(buffer);
             self.goal_col = Some(goal);
             self.pos.line = line;
             let current = self.line_text(buffer);
-            self.pos.col =
-                text::snap_to_grapheme(current, text::byte_at_display_col(current, goal));
+            self.pos.col = text::snap_to_grapheme(
+                current,
+                text::byte_at_display_col_with_tab(current, goal, self.tab_width),
+            );
         }
     }
 

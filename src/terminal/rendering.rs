@@ -57,7 +57,7 @@ impl Renderer {
                 MoveTo(0, 0),
                 ResetColor,
                 Clear(ClearType::All),
-                Print(hint.chars().take(width).collect::<String>())
+                Print(safe_line(hint, width, 4))
             )?;
             return self.out.flush();
         }
@@ -90,7 +90,7 @@ impl Renderer {
         };
         let cursor_display = {
             let line = app.buffer().line_text(cursor_line);
-            text::display_col_at(line, cursor_col)
+            text::display_col_at_with_tab(line, cursor_col, tab_width)
         };
         let top = app.viewport().top;
         let left = app.viewport().left;
@@ -110,7 +110,7 @@ impl Renderer {
                     self.out,
                     MoveTo(0, row as u16),
                     SetForegroundColor(theme.text),
-                    Print(truncate(line, width)),
+                    Print(safe_line(line, width, tab_width)),
                     ResetColor
                 )?;
             }
@@ -163,7 +163,7 @@ impl Renderer {
                 )
                 .as_str(),
             app.buffer().is_modified(),
-            Pos::new(cursor_line, cursor_col),
+            Pos::new(cursor_line, cursor_display),
             line_count,
             app.highlighter().language().name(),
             app.buffer()
@@ -184,15 +184,15 @@ impl Renderer {
         if let (Some(prefix), Some((prompt_text, prompt_cursor))) =
             (app.prompt_prefix(), app.prompt())
         {
+            let (rendered, col) =
+                prompt_view(prefix, prompt_text, prompt_cursor, width, gutter, tab_width);
             queue!(
                 self.out,
                 MoveTo(0, (height - 1) as u16),
                 SetForegroundColor(theme.text),
-                Print(prefix),
-                Print(prompt_text),
+                Print(rendered),
                 ResetColor
             )?;
-            let col = prompt_cursor_col(prefix, prompt_text, prompt_cursor, width, gutter);
             cursor_target = Some((col, (height - 1) as u16));
         } else {
             let message_row = (height - 1) as u16;
@@ -201,7 +201,7 @@ impl Renderer {
                     self.out,
                     MoveTo(0, message_row),
                     SetForegroundColor(theme.info),
-                    Print(truncate("Press any key to close help", width)),
+                    Print(safe_line("Press any key to close help", width, tab_width)),
                     ResetColor
                 )?;
             } else {
@@ -216,7 +216,7 @@ impl Renderer {
                             self.out,
                             MoveTo(0, message_row),
                             SetForegroundColor(color),
-                            Print(truncate(message, width)),
+                            Print(safe_line(message, width, tab_width)),
                             ResetColor
                         )?;
                     }
@@ -233,7 +233,7 @@ impl Renderer {
                         queue!(
                             self.out,
                             MoveTo(0, message_row),
-                            Print(truncate(hint, width)),
+                            Print(safe_line(hint, width, tab_width)),
                             ResetColor
                         )?;
                     }
@@ -353,24 +353,45 @@ fn token_color(palette: SyntaxPalette, kind: TokenKind) -> Color {
     }
 }
 
-/// Prompt text is printed from screen column 0. `gutter` is accepted so the
-/// caller cannot accidentally apply the document gutter to this calculation.
-fn prompt_cursor_col(
+/// Sanitises and fits a line of dynamic UI text into one terminal row.
+fn safe_line(text: &str, width: usize, tab_width: usize) -> String {
+    text::truncate_display(&text::display_text(text, tab_width), width)
+}
+
+/// Renders a single prompt row and returns the cursor column. Long prompts are
+/// scrolled horizontally so the cursor stays visible. `gutter` is accepted so
+/// the caller cannot accidentally apply the document gutter to the prompt.
+fn prompt_view(
     prefix: &str,
     prompt_text: &str,
     cursor: usize,
     width: usize,
     _gutter: usize,
-) -> u16 {
-    let prefix_cols = text::display_width(prefix);
-    let prompt_cols = text::display_col_at(prompt_text, cursor);
-    prefix_cols
-        .saturating_add(prompt_cols)
-        .min(width.saturating_sub(1)) as u16
-}
-
-fn truncate(text: &str, width: usize) -> String {
-    text.chars().take(width).collect()
+    tab_width: usize,
+) -> (String, u16) {
+    let safe_prefix = text::display_text(prefix, tab_width);
+    let prefix_cols = text::display_width(&safe_prefix);
+    let cursor = text::snap_to_grapheme(prompt_text, cursor);
+    let before_cursor = text::display_text(&prompt_text[..cursor], tab_width);
+    let cursor_cols = text::display_width(&before_cursor);
+    let safe_prompt = text::display_text(prompt_text, tab_width);
+    let available = width.saturating_sub(prefix_cols);
+    let scroll = if cursor_cols < available {
+        0
+    } else {
+        cursor_cols
+            .saturating_add(1)
+            .saturating_sub(available.max(1))
+    };
+    let visible = text::visible_slice(&safe_prompt, scroll, available);
+    let rendered = format!("{safe_prefix}{visible}");
+    let cursor_in_view = cursor_cols
+        .saturating_sub(scroll)
+        .min(available.saturating_sub(1));
+    let col = prefix_cols
+        .saturating_add(cursor_in_view)
+        .min(width.saturating_sub(1)) as u16;
+    (rendered, col)
 }
 
 #[cfg(test)]
@@ -387,24 +408,42 @@ mod tests {
     #[test]
     fn prompt_cursor_does_not_include_gutter_width() {
         for gutter in [0, 4, 12, 40] {
-            assert_eq!(prompt_cursor_col(":", "abc", 3, 80, gutter), 4);
-            assert_eq!(
-                prompt_cursor_col("Save as: ", "file.txt", 8, 80, gutter),
-                17
-            );
+            assert_eq!(prompt_view(":", "abc", 3, 80, gutter, 4).1, 4);
+            assert_eq!(prompt_view("Save as: ", "file.txt", 8, 80, gutter, 4).1, 17);
         }
     }
 
     #[test]
     fn prompt_cursor_clamps_to_last_column() {
-        assert_eq!(prompt_cursor_col(":", "abcdefghij", 10, 5, 3), 4);
-        assert_eq!(prompt_cursor_col(":", "", 0, 0, 3), 0);
-        assert_eq!(prompt_cursor_col(":", "", 0, 1, 3), 0);
+        assert_eq!(prompt_view(":", "abcdefghij", 10, 5, 3, 4).1, 4);
+        assert_eq!(prompt_view(":", "", 0, 0, 3, 4).1, 0);
+        assert_eq!(prompt_view(":", "", 0, 1, 3, 4).1, 0);
     }
 
     #[test]
     fn prompt_cursor_uses_display_width_and_snaps_byte_offsets() {
-        assert_eq!(prompt_cursor_col(":", "界", 3, 80, 0), 3);
-        assert_eq!(prompt_cursor_col(":", "é", 1, 80, 0), 1);
+        assert_eq!(prompt_view(":", "界", 3, 80, 0, 4).1, 3);
+        assert_eq!(prompt_view(":", "é", 1, 80, 0, 4).1, 1);
+        assert_eq!(prompt_view(":", "é", 2, 80, 0, 4).1, 2);
+    }
+
+    #[test]
+    fn long_prompts_scroll_to_keep_the_cursor_visible() {
+        let (rendered, col) = prompt_view(":", "0123456789", 10, 5, 0, 4);
+        assert_eq!(rendered, ":789");
+        assert_eq!(col, 4);
+        let (rendered, col) = prompt_view(":", "0123456789", 4, 5, 0, 4);
+        assert_eq!(rendered, ":1234");
+        assert_eq!(col, 4);
+    }
+
+    #[test]
+    fn dynamic_ui_text_is_sanitized() {
+        let (rendered, _) = prompt_view(":", "bad\u{001b}[2J", 12, 80, 0, 4);
+        assert!(!rendered.contains('\u{001b}'));
+        assert!(rendered.contains("^["));
+        let line = safe_line("evil\u{000d}name", 80, 4);
+        assert!(!line.contains('\r'));
+        assert!(line.contains("^M"));
     }
 }

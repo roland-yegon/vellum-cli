@@ -126,12 +126,17 @@ unchanged by truncation and new files remain umask-derived.
 The renderer clears from the top, draws visible lines, a status line and one
 message row. Line numbers are optional. Syntax highlighting is limited to
 visible lines and memoises lexer state at line boundaries; edits invalidate
-cached state from the changed line onward.
+cached state from the changed line onward. Status, message and prompt text is
+rendered through the same control-character escaping as document text and is
+truncated by terminal cells, not scalar values.
 
 `Viewport::ensure_visible` scrolls vertically and horizontally to keep the
-cursor in view. The prompt is drawn from screen column 0, so its cursor column
-is `prefix display width + prompt display column`, clamped to the last column;
-the document gutter is deliberately not part of that calculation.
+cursor's whole grapheme cluster in view. Cursor columns, tab expansion and
+horizontal scrolling share one tab-aware display-width calculation. The prompt
+is drawn from screen column 0 and scrolls horizontally when it is longer than
+the row; its cursor column is `prefix display width + visible prompt display
+column`, clamped to the last column. The document gutter is deliberately not
+part of that calculation.
 
 Messages are transient and single-line. The help overlay replaces the editing
 area and shows a short command reference plus a close hint.
@@ -139,11 +144,13 @@ area and shows a short command reference plus a close hint.
 ## Terminal lifecycle
 
 `crossterm` supplies raw mode, key/paste/resize events, bracketed paste and
-styling. All user text is rendered through `text::display_text`, which expands
-tabs and turns control characters into visible `^X` forms to prevent escape
-sequence injection. OSC 52 clipboard writes are best-effort; the internal yank
-register always works. `SIGINT`, `SIGTERM` and `SIGHUP` set a flag checked by
-the poll loop rather than performing cleanup in the signal handler.
+styling. All dynamic text—including document lines, paths, prompts and
+messages—is rendered through `text::display_text`, which expands tabs and turns
+control characters into visible `^X` forms to prevent escape-sequence
+injection. Bare carriage returns are escaped too. OSC 52 clipboard writes are
+best-effort; the internal yank register always works. `SIGINT`, `SIGTERM` and
+`SIGHUP` set a flag checked by the poll loop rather than performing cleanup in
+the signal handler.
 
 ## Configuration and themes
 

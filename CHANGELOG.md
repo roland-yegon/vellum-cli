@@ -14,6 +14,11 @@ follow semantic versioning.
 
 ### Fixed
 
+- Status lines, messages and prompts now escape control characters, so
+  filenames or command text cannot inject terminal sequences. Long prompts
+  scroll horizontally and all dynamic rows are truncated by display cells.
+- Cursor placement, tab expansion and viewport scrolling now share one
+  tab-aware display-column calculation; bare carriage returns render as `^M`.
 - Backups now preserve non-UTF-8 filename bytes and are written through a
   private temporary file, so existing `name~` symlinks and hard links cannot be
   followed or truncated.

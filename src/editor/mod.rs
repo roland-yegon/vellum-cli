@@ -65,6 +65,11 @@ impl Editor {
         &self.history
     }
 
+    /// Keeps cursor columns aligned with the renderer's tab expansion.
+    pub fn set_tab_width(&mut self, tab_width: usize) {
+        self.cursor.set_tab_width(tab_width);
+    }
+
     /// `true` while an Insert-mode change group is open.
     pub fn has_open_change(&self) -> bool {
         self.draft.is_some()

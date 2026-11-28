@@ -76,8 +76,10 @@ impl App {
         let language = buffer.path().map_or(Language::Plain, Language::detect);
         let highlighter = Highlighter::new(language);
         let bindings = KeyBindings::from_config(&config.keymap);
+        let mut editor = Editor::new(buffer, config.history_limit);
+        editor.set_tab_width(config.tab_width);
         Self {
-            editor: Editor::new(buffer, config.history_limit),
+            editor,
             mode: Mode::Normal,
             pending: Pending::default(),
             config,
@@ -182,11 +184,12 @@ impl App {
     pub fn update_viewport(&mut self, rows: usize, cols: usize) {
         self.viewport.rows = rows;
         self.viewport.cols = cols;
-        let col = text::display_col_at(
-            self.editor.buffer().line_text(self.editor.pos().line),
-            self.editor.pos().col,
-        );
-        self.viewport.ensure_visible(self.editor.pos().line, col);
+        let line = self.editor.buffer().line_text(self.editor.pos().line);
+        let col = text::display_col_at_with_tab(line, self.editor.pos().col, self.config.tab_width);
+        let width =
+            text::grapheme_display_width_at(line, self.editor.pos().col, self.config.tab_width);
+        self.viewport
+            .ensure_visible(self.editor.pos().line, col, width);
     }
 
     /// Handles one key event.
@@ -566,7 +569,11 @@ impl App {
         }
         let pos = self.editor.pos();
         if ch == '\t' && self.config.editing.expand_tabs {
-            let col = text::display_col_at(self.editor.buffer().line_text(pos.line), pos.col);
+            let col = text::display_col_at_with_tab(
+                self.editor.buffer().line_text(pos.line),
+                pos.col,
+                self.config.tab_width,
+            );
             let width = self.config.tab_width;
             let spaces = " ".repeat(width - col % width);
             self.editor.insert_text(pos, &spaces);
