@@ -195,7 +195,7 @@ fn parse_substitute(line: &str) -> Option<Command> {
     let query = parts.next()?.to_owned();
     let replacement = parts.next()?.to_owned();
     let flags = parts.next().unwrap_or_default();
-    if parts.next().is_some() || flags.chars().any(|c| c != 'g' && c != 'c') {
+    if parts.next().is_some() || flags.chars().any(|c| c != 'g') {
         return None;
     }
     Some(Command::Substitute {
@@ -246,6 +246,8 @@ mod tests {
             }
         );
         assert!(matches!(parse_command("s/foo"), Command::Invalid(_)));
+        // Confirmation is not implemented; do not pretend to honour `c`.
+        assert!(matches!(parse_command("s/foo/bar/c"), Command::Invalid(_)));
     }
 
     #[test]

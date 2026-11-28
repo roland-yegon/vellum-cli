@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format is based
 on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
 follow semantic versioning.
 
+## [Unreleased]
+
+### Fixed
+
+- `cw` now changes only through the end of the word, preserving the following
+  space as expected by Vim users.
+- Command and search prompt history is retained and browsable with Up/Down.
+- The unsupported substitution `c` (confirm) flag is rejected instead of being
+  silently ignored.
+
 ## [0.1.0] - 2026-11-28
 
 ### Added

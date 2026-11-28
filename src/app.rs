@@ -56,6 +56,8 @@ pub struct App {
     bindings: KeyBindings,
     clipboard: String,
     prompt: Option<PromptState>,
+    command_history: Vec<String>,
+    search_history: Vec<String>,
     messages: MessageLog,
     search: SearchState,
     viewport: Viewport,
@@ -79,6 +81,8 @@ impl App {
             bindings,
             clipboard: String::new(),
             prompt: None,
+            command_history: Vec::new(),
+            search_history: Vec::new(),
             messages: MessageLog::default(),
             search: SearchState::default(),
             viewport: Viewport::new(),
@@ -388,8 +392,19 @@ impl App {
             Motion::PageDown => Pos::new(pos.line + self.viewport.rows.max(1), pos.col),
         };
         let end = buffer.clamp_pos(end);
-        if matches!(motion, Motion::WordEnd) && operator == Operator::Change {
+        if operator == Operator::Change && matches!(motion, Motion::Word | Motion::WordEnd) {
             // `cw` behaves like `ce`: change through the end of the word.
+            let end = if motion == Motion::Word {
+                let mut cursor = *self.editor.cursor();
+                cursor.word_end(buffer, count);
+                let line = buffer.line_text(cursor.pos.line);
+                buffer.clamp_pos(Pos::new(
+                    cursor.pos.line,
+                    text::next_grapheme(line, cursor.pos.col),
+                ))
+            } else {
+                end
+            };
             return (pos.min(end), end);
         }
         (pos.min(end), pos.max(end))
@@ -686,12 +701,18 @@ impl App {
                 .map_or_else(String::new, |path| path.to_string_lossy().into_owned()),
             _ => String::new(),
         };
+        let history = match kind {
+            PromptKind::Command => &self.command_history,
+            PromptKind::SearchForward | PromptKind::SearchBackward => &self.search_history,
+            PromptKind::SaveAs => &self.command_history,
+        }
+        .clone();
         let cursor = text.len();
         self.prompt = Some(PromptState {
             kind,
             text,
             cursor,
-            history: Vec::new(),
+            history,
             history_index: None,
         });
         self.mode = Mode::Prompt(kind);
@@ -770,11 +791,18 @@ impl App {
         match prompt.kind {
             PromptKind::Command => {
                 if !prompt.text.trim().is_empty() {
+                    self.remember_history(PromptKind::Command, &prompt.text);
                     self.pending_command(&prompt.text);
                 }
             }
-            PromptKind::SearchForward => self.start_search(&prompt.text, Direction::Forward),
-            PromptKind::SearchBackward => self.start_search(&prompt.text, Direction::Backward),
+            PromptKind::SearchForward => {
+                self.remember_history(PromptKind::SearchForward, &prompt.text);
+                self.start_search(&prompt.text, Direction::Forward);
+            }
+            PromptKind::SearchBackward => {
+                self.remember_history(PromptKind::SearchBackward, &prompt.text);
+                self.start_search(&prompt.text, Direction::Backward);
+            }
             PromptKind::SaveAs => {
                 let path = prompt.text.trim();
                 if path.is_empty() {
@@ -784,6 +812,21 @@ impl App {
                 }
             }
         }
+    }
+
+    fn remember_history(&mut self, kind: PromptKind, text: &str) {
+        let value = text.trim();
+        if value.is_empty() {
+            return;
+        }
+        let history = match kind {
+            PromptKind::Command | PromptKind::SaveAs => &mut self.command_history,
+            PromptKind::SearchForward | PromptKind::SearchBackward => &mut self.search_history,
+        };
+        if history.last().is_some_and(|last| last == value) {
+            return;
+        }
+        history.push(value.to_owned());
     }
 
     fn pending_command(&mut self, line: &str) {

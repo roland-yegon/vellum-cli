@@ -12,7 +12,7 @@ use vellum::{
     app::App,
     config::Config,
     editor::{Buffer, Pos},
-    input::{Action, Command as EditorCommand, InsertAt, Mode, Motion, PromptKind},
+    input::{Action, Command as EditorCommand, InsertAt, Mode, Motion, Operator, PromptKind},
 };
 
 fn app(text: &str) -> App {
@@ -80,6 +80,17 @@ fn counts_and_linewise_delete_are_undoable() {
     assert_eq!(app.buffer().text(), "gamma\n");
     app.handle_key(key('u'));
     assert_eq!(app.buffer().text(), "alpha\nbeta\ngamma\n");
+}
+
+#[test]
+fn change_word_leaves_the_following_space() {
+    let mut app = app("alpha beta");
+    app.execute(Action::Operator(Operator::Change, Motion::Word, 1));
+    assert_eq!(app.mode(), Mode::Insert);
+    assert_eq!(app.buffer().text(), " beta");
+    app.execute(Action::InsertChar('X'));
+    app.execute(Action::ExitInsert);
+    assert_eq!(app.buffer().text(), "X beta");
 }
 
 #[test]
@@ -183,6 +194,20 @@ fn bracketed_paste_is_one_undo_step() {
     assert_eq!(app.buffer().text(), "abX\nY");
     app.execute(Action::Undo);
     assert_eq!(app.buffer().text(), "ab");
+}
+
+#[test]
+fn command_prompt_history_is_browsable() {
+    let mut app = app("text");
+    prompt(&mut app, PromptKind::Command, "noh");
+
+    app.execute(Action::Prompt(PromptKind::Command));
+    app.execute(Action::PromptHistory(true));
+    assert_eq!(app.prompt(), Some(("noh", 3)));
+    app.execute(Action::PromptHistory(false));
+    assert_eq!(app.prompt(), Some(("", 0)));
+    app.execute(Action::PromptCancel);
+    assert_eq!(app.mode(), Mode::Normal);
 }
 
 #[test]
