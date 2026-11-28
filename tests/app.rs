@@ -226,7 +226,8 @@ fn binary_reports_version_and_help() {
         .output()
         .unwrap();
     assert!(version.status.success());
-    assert!(String::from_utf8_lossy(&version.stdout).contains("Vellum 0.1.0"));
+    let expected = format!("Vellum {}", env!("CARGO_PKG_VERSION"));
+    assert!(String::from_utf8_lossy(&version.stdout).contains(&expected));
 
     let help = Command::new(env!("CARGO_BIN_EXE_vellum"))
         .arg("--help")

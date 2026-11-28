@@ -187,7 +187,11 @@ impl Renderer {
                 }
                 None => {
                     let hint = if app.buffer().is_empty_document() {
-                        "Vellum 0.1.0  |  i: insert   : help via README   :q: quit"
+                        concat!(
+                            "Vellum ",
+                            env!("CARGO_PKG_VERSION"),
+                            "  |  i: insert   : help via README   :q: quit"
+                        )
                     } else {
                         ""
                     };

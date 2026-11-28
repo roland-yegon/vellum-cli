@@ -1,4 +1,4 @@
-# Vellum 0.1.0 example configuration.
+# Vellum 0.1.1 example configuration.
 # Copy to ~/.config/vellum/config.toml (or $XDG_CONFIG_HOME/vellum/config.toml).
 
 tab_width = 4

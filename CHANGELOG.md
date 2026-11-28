@@ -6,6 +6,8 @@ follow semantic versioning.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-28
+
 ### Fixed
 
 - `cw` now changes only through the end of the word, preserving the following
@@ -13,6 +15,11 @@ follow semantic versioning.
 - Command and search prompt history is retained and browsable with Up/Down.
 - The unsupported substitution `c` (confirm) flag is rejected instead of being
   silently ignored.
+
+### Changed
+
+- Generated release archives are no longer tracked in Git; `dist/` is built on
+  demand and ignored.
 
 ## [0.1.0] - 2026-11-28
 
@@ -48,4 +55,5 @@ follow semantic versioning.
 - Search and substitution are literal, not regular-expression based.
 - Single buffer/window; no plugins, splits, tabs or mouse support.
 
+[0.1.1]: https://github.com/roland-yegon/vellum-cli/releases/tag/v0.1.1
 [0.1.0]: https://github.com/roland-yegon/vellum-cli/releases/tag/v0.1.0
