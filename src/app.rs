@@ -202,7 +202,7 @@ impl App {
         }
     }
 
-    /// Handles a bracketed paste as a single undo step.
+    /// Handles a bracketed paste according to the active mode.
     pub fn handle_paste(&mut self, pasted: &str) {
         if self.help {
             self.help = false;
@@ -211,16 +211,60 @@ impl App {
         if pasted.is_empty() {
             return;
         }
-        let pos = self.editor.pos();
-        self.editor.begin_change();
-        self.editor.insert_text(pos, pasted);
-        let end = self.end_pos_after_insert(pos, pasted);
-        self.editor.cursor_mut().pos = end;
-        self.editor.commit_change();
+        match self.mode {
+            Mode::Prompt(_) => {
+                self.prompt_insert(pasted);
+                return;
+            }
+            Mode::Insert => {
+                let pos = self.editor.pos();
+                let had_open_change = self.editor.has_open_change();
+                if !had_open_change {
+                    self.editor.begin_change();
+                }
+                self.insert_pasted_text(pos, pasted);
+                if !had_open_change {
+                    self.editor.commit_change();
+                }
+            }
+            Mode::Normal => {
+                // Normal mode uses the same rules as the `p` command instead
+                // of silently injecting arbitrary text at the cursor.
+                self.clipboard = pasted.to_owned();
+                self.paste(true);
+                self.messages.info(format!("Pasted {} bytes", pasted.len()));
+            }
+            Mode::Visual(_) => {
+                self.paste_over_selection(pasted);
+                return;
+            }
+        }
         self.invalidate_edits(0);
         self.search.current = None;
+    }
+
+    fn insert_pasted_text(&mut self, pos: Pos, pasted: &str) {
+        self.editor.insert_text(pos, pasted);
+        self.editor.cursor_mut().pos = self.end_pos_after_insert(pos, pasted);
         self.insert_typed = matches!(self.mode, Mode::Insert);
-        self.messages.info(format!("Pasted {} bytes", pasted.len()));
+    }
+
+    fn paste_over_selection(&mut self, pasted: &str) {
+        let Some((start, end)) = self.selection_range() else {
+            return;
+        };
+        self.editor.perform(|editor| {
+            editor.delete_text(start, end);
+            editor.insert_text(start, pasted);
+        });
+        self.editor.cursor_mut().pos = self.end_pos_after_insert(start, pasted);
+        self.editor.set_selection(None);
+        self.mode = Mode::Normal;
+        self.insert_typed = false;
+        self.invalidate_edits(start.line);
+        self.search.current = None;
+        self.messages
+            .info(format!("Pasted {} bytes over selection", pasted.len()));
     }
 
     /// Executes an action directly (also used by integration tests).
@@ -745,6 +789,29 @@ impl App {
     fn prompt_char(&mut self, ch: char) {
         if let Some(prompt) = &mut self.prompt {
             let value = ch.to_string();
+            let byte = prompt.cursor.min(prompt.text.len());
+            prompt.text.insert_str(byte, &value);
+            prompt.cursor = byte + value.len();
+            prompt.history_index = None;
+        }
+    }
+
+    /// Inserts paste text into a single-line prompt. Line breaks become spaces
+    /// and other control characters are dropped so prompts cannot inject
+    /// terminal escape sequences.
+    fn prompt_insert(&mut self, pasted: &str) {
+        let value: String = pasted
+            .chars()
+            .filter_map(|ch| match ch {
+                '\n' | '\r' => Some(' '),
+                ch if ch.is_control() => None,
+                ch => Some(ch),
+            })
+            .collect();
+        if value.is_empty() {
+            return;
+        }
+        if let Some(prompt) = &mut self.prompt {
             let byte = prompt.cursor.min(prompt.text.len());
             prompt.text.insert_str(byte, &value);
             prompt.cursor = byte + value.len();

@@ -17,6 +17,11 @@ state on exit, on signals and on panic. It preserves UTF-8 text, grapheme
 boundaries, Unicode display widths, and each line's LF or CRLF ending. Saves
 are atomic: a temporary file in the destination directory is synchronised and
 renamed over the target, leaving the original file untouched on failure.
+.PP
+Bracketed paste is mode-aware: it edits the active prompt, inserts one undoable
+change in Insert mode, follows the
+.B p
+command in Normal mode, and replaces the selection in Visual mode.
 .SH OPTIONS
 .TP
 .BR \-h ", " \-\-help

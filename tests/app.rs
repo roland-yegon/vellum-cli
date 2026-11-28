@@ -201,13 +201,72 @@ fn quit_refuses_unsaved_changes_unless_forced() {
 }
 
 #[test]
-fn bracketed_paste_is_one_undo_step() {
-    let mut app = app("ab");
-    app.execute(Action::Motion(Motion::LineEnd, 1));
-    app.handle_paste("X\nY");
-    assert_eq!(app.buffer().text(), "abX\nY");
+fn bracketed_paste_into_insert_mode_is_one_undo_step() {
+    let mut app = app("");
+    app.execute(Action::EnterInsert(InsertAt::BeforeCursor));
+    type_text(&mut app, "ab");
+    app.handle_paste("界c");
+    app.execute(Action::ExitInsert);
+    assert_eq!(app.buffer().text(), "ab界c");
     app.execute(Action::Undo);
-    assert_eq!(app.buffer().text(), "ab");
+    assert_eq!(app.buffer().text(), "");
+}
+
+#[test]
+fn bracketed_paste_into_normal_mode_uses_paste_semantics() {
+    let mut characterwise = app("ab");
+    characterwise.execute(Action::Motion(Motion::LineEnd, 1));
+    characterwise.handle_paste("XY");
+    assert_eq!(characterwise.buffer().text(), "abXY");
+    characterwise.execute(Action::Undo);
+    assert_eq!(characterwise.buffer().text(), "ab");
+
+    let mut linewise = app("ab\ncd");
+    linewise.handle_paste("X\n");
+    assert_eq!(linewise.buffer().text(), "ab\nX\ncd");
+    linewise.execute(Action::Undo);
+    assert_eq!(linewise.buffer().text(), "ab\ncd");
+}
+
+#[test]
+fn bracketed_paste_into_visual_mode_replaces_the_selection() {
+    let mut app = app("alpha beta");
+    app.execute(Action::EnterVisual(vellum::editor::SelectionKind::Char));
+    app.execute(Action::Motion(Motion::Right, 4));
+    app.handle_paste("X");
+    assert_eq!(app.buffer().text(), "X beta");
+    assert_eq!(app.mode(), Mode::Normal);
+    app.execute(Action::Undo);
+    assert_eq!(app.buffer().text(), "alpha beta");
+}
+
+#[test]
+fn bracketed_paste_into_prompts_does_not_edit_the_document() {
+    for kind in [
+        PromptKind::Command,
+        PromptKind::SearchForward,
+        PromptKind::SearchBackward,
+        PromptKind::SaveAs,
+    ] {
+        let mut app = app("document");
+        app.execute(Action::Prompt(kind));
+        app.execute(Action::PromptChar('x'));
+        app.execute(Action::PromptLeft);
+        app.handle_paste("YZ\nQ");
+        assert_eq!(app.prompt(), Some(("YZ Qx", 4)));
+        assert_eq!(app.mode(), Mode::Prompt(kind));
+        assert_eq!(app.buffer().text(), "document");
+        assert!(!app.buffer().is_modified());
+    }
+}
+
+#[test]
+fn bracketed_paste_closes_the_help_overlay() {
+    let mut app = app("text");
+    prompt(&mut app, PromptKind::Command, "help");
+    app.handle_paste("ignored");
+    assert!(!app.help_visible());
+    assert_eq!(app.buffer().text(), "text");
 }
 
 #[test]

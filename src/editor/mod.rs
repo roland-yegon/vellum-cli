@@ -65,6 +65,11 @@ impl Editor {
         &self.history
     }
 
+    /// `true` while an Insert-mode change group is open.
+    pub fn has_open_change(&self) -> bool {
+        self.draft.is_some()
+    }
+
     /// Updates document metadata after a successful save.
     pub fn buffer_mut_for_save(&mut self, path: PathBuf) {
         self.buffer.set_path(path);

@@ -66,9 +66,11 @@ collapsing distinct lines when the buffer is saved and reopened.
 
 `Editor` owns the buffer, cursor, optional selection and bounded undo history.
 A `Transaction` stores reversible line-slice `Change`s plus cursor positions.
-Insert-mode typing, bracketed paste and multi-change operations are grouped so
-undo behaves as one user-visible step. Undo/redo splice stored line slices back
-and clamp the cursor to the restored buffer.
+Insert-mode typing, Insert-mode bracketed paste and multi-change operations
+are grouped so undo behaves as one user-visible step. Prompt pastes edit only
+the prompt string, Normal-mode pastes use the `p` path, and Visual-mode pastes
+replace the selection through the same transaction mechanism. Undo/redo splice
+stored line slices back and clamp the cursor to the restored buffer.
 
 `App::execute` records mutating actions for dot repeat. Replay uses the current
 cursor position, which is why cursor-relative motions are re-evaluated.

@@ -84,9 +84,11 @@ vellum --config ./v.toml src/main.rs
 ```
 
 Vellum uses the alternate screen and restores the terminal on normal exit,
-signals (`SIGINT`, `SIGTERM`, `SIGHUP`) and panics. Bracketed paste is enabled:
-a paste is inserted as one undo step. Clipboard writes use OSC 52 when the
-terminal supports it; the internal yank register always works.
+signals (`SIGINT`, `SIGTERM`, `SIGHUP`) and panics. Bracketed paste is
+mode-aware: it edits the active prompt in Prompt mode, inserts one undoable
+change in Insert mode, follows `p` semantics in Normal mode, and replaces the
+selection in Visual mode. Clipboard writes use OSC 52 when the terminal
+supports it; the internal yank register always works.
 
 ## Editing model
 

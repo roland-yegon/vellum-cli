@@ -14,6 +14,9 @@ follow semantic versioning.
 
 ### Fixed
 
+- Bracketed paste is now mode-aware: prompts receive text without editing the
+  document, Normal mode follows `p` semantics, and Visual mode replaces the
+  selection. Insert-mode pastes remain one undoable change.
 - Atomic saves now restore existing file permissions explicitly, so a
   restrictive umask can no longer strip them. New files remain umask-derived.
 - Prompt cursor placement no longer includes the document gutter and is
