@@ -1,6 +1,6 @@
 # Maintainer: Roland Yegon <rolandyegon@gmail.com>
 pkgname=vellum
-pkgver=0.2.1
+pkgver=0.2.2
 pkgrel=1
 pkgdesc="Lightweight modal terminal text editor written in Rust"
 arch=('x86_64')
