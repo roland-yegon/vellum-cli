@@ -1,6 +1,6 @@
 # Vellum architecture
 
-This document describes the editor as implemented in v0.2.1. It replaces the
+This document describes the editor as implemented in v0.2.2. It replaces the
 original greenfield implementation plan, whose stages are all complete.
 
 ## Scope and constraints
@@ -73,11 +73,12 @@ replace the selection through the same transaction mechanism. Undo/redo splice
 stored line slices back and clamp the cursor to the restored buffer.
 
 `editor::rules` holds the typed-pair and indentation policy: it decides when a
-character opens or skips a pair, when an empty pair should be deleted, how much
-to dedent, and which indentation unit matches existing text. `App` applies those
-decisions inside the same transactions as ordinary typing, so auto-pairs and
-indentation remain one undoable change. Paste and selections bypass pair
-wrapping.
+character opens or skips a pair (quotes only at word boundaries, never between
+two word characters), when an empty pair should be deleted, how an empty bracket
+pair expands onto three lines on Enter, how much to dedent, and which
+indentation unit matches existing text. `App` applies those decisions inside the
+same transactions as ordinary typing, so auto-pairs, indentation and Enter in a
+pair remain one undoable change. Paste and selections bypass pair wrapping.
 
 `App::execute` records mutating actions for dot repeat. Replay uses the current
 cursor position, which is why cursor-relative motions are re-evaluated; it also
@@ -147,9 +148,11 @@ is drawn from screen column 0 and scrolls horizontally when it is longer than
 the row; its cursor column is `prefix display width + visible prompt display
 column`, clamped to the last column. The document gutter is deliberately not
 part of that calculation. A reverse-video block is printed directly over the
-glyph occupying that cell (or a blank cell at EOL), so the cursor is independent
-of terminal colors and cursor-shape support; the real cursor stays hidden while
-editing.
+whole grapheme cluster occupying that cell (or a blank cell at EOL), so the
+cursor is independent of terminal colors and cursor-shape support and never
+splits combining marks from their base character. Wide glyphs stay two cells
+and only the current cell of an expanded tab is highlighted; the real cursor
+stays hidden while editing.
 
 Messages are transient and single-line. The help overlay replaces the editing
 area and shows a short command reference plus a close hint.
@@ -162,8 +165,9 @@ messages—is rendered through `text::display_text`, which expands tabs and turn
 control characters into visible `^X` forms to prevent escape-sequence
 injection. Bare carriage returns are escaped too. OSC 52 clipboard writes are
 best-effort; the internal yank register always works. Cleanup restores normal
-text attributes, the user's default cursor shape and cursor visibility, including
-on panic. `SIGINT`, `SIGTERM` and
+text attributes and shows the cursor again, but deliberately leaves its style
+untouched instead of requesting a default shape. Partial initialization is
+rolled back before raw mode is disabled. This also runs on panic. `SIGINT`, `SIGTERM` and
 `SIGHUP` set a flag checked by the poll loop rather than performing cleanup in
 the signal handler.
 

@@ -5,7 +5,7 @@
 
 set -eu
 
-VERSION="0.2.1"
+VERSION="0.2.2"
 REPO="roland-yegon/vellum-cli"
 ASSET="vellum-${VERSION}-x86_64-unknown-linux-gnu.tar.gz"
 PREFIX="${PREFIX:-${HOME}/.local}"

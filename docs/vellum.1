@@ -1,4 +1,4 @@
-.TH VELLUM 1 "November 2026" "vellum 0.2.1" "User Commands"
+.TH VELLUM 1 "November 2026" "vellum 0.2.2" "User Commands"
 .SH NAME
 vellum \- lightweight modal terminal text editor
 .SH SYNOPSIS
@@ -23,9 +23,18 @@ change in Insert mode, follows the
 .B p
 command in Normal mode, and replaces the selection in Visual mode.
 .PP
-Typed brackets and quotes auto-close, with indentation carried across newlines
-and adjusted around block delimiters. The logical cursor is drawn as a
-reverse-video block; the terminal's own cursor shape is restored on exit.
+Typed brackets and quotes auto-close; typing an existing closer steps over it,
+and Backspace on an empty pair deletes both characters. Enter between an empty
+.B {}
+.IR , ()
+or
+.B []
+moves the closer to its own line, returning it to the opener's indentation.
+Quotes open at word boundaries but are not paired between two word characters,
+so contractions are left alone. Indentation is carried across newlines and
+adjusted around block delimiters. The logical cursor is drawn as a
+reverse-video block that preserves whole Unicode grapheme clusters; the
+terminal's own cursor is shown again on exit without changing its style.
 .SH OPTIONS
 .TP
 .BR \-h ", " \-\-help

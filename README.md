@@ -27,13 +27,13 @@ common languages, and atomic file saving.
 
 ### From a release archive (Linux x86_64)
 
-Each GitHub release provides `vellum-0.2.1-x86_64-unknown-linux-gnu.tar.gz`
+Each GitHub release provides `vellum-0.2.2-x86_64-unknown-linux-gnu.tar.gz`
 and its `SHA-256` checksum. Verify and install it with:
 
 ```sh
-sha256sum -c vellum-0.2.1-x86_64-unknown-linux-gnu.tar.gz.sha256
-tar -xzf vellum-0.2.1-x86_64-unknown-linux-gnu.tar.gz
-sudo install -m 755 vellum-0.2.1-x86_64-unknown-linux-gnu/vellum /usr/local/bin/vellum
+sha256sum -c vellum-0.2.2-x86_64-unknown-linux-gnu.tar.gz.sha256
+tar -xzf vellum-0.2.2-x86_64-unknown-linux-gnu.tar.gz
+sudo install -m 755 vellum-0.2.2-x86_64-unknown-linux-gnu/vellum /usr/local/bin/vellum
 ```
 
 ### User-local install
@@ -88,7 +88,8 @@ File paths are kept as operating-system strings, so Linux filenames containing
 non-UTF-8 bytes open and save without being rewritten.
 
 Vellum uses the alternate screen and restores the terminal on normal exit,
-signals (`SIGINT`, `SIGTERM`, `SIGHUP`) and panics, including the cursor shape.
+signals (`SIGINT`, `SIGTERM`, `SIGHUP`) and panics. It shows the real cursor
+again without changing the style you configured.
 Bracketed paste is
 mode-aware: it edits the active prompt in Prompt mode, inserts one undoable
 change in Insert mode, follows `p` semantics in Normal mode, and replaces the
@@ -161,19 +162,30 @@ Arrow keys, Home/End, Page Up/Down work in every mode.
 Typing `(`, `[`, `{`, `"` or `'` inserts the matching character and leaves the
 cursor between the pair. Typing an existing closer steps over it instead of
 duplicating it, and `Backspace` between an empty pair removes both characters.
-Quotes are not paired inside ordinary words. Pasted text and active selections
-are never wrapped.
+Pasted text and active selections are never wrapped. A quote at a word boundary
+(the start of a word, after a word, after whitespace or before punctuation)
+opens a pair, including before existing text. Quotes are deliberately **not**
+paired between two word characters, so contractions such as `don't` stay intact.
+This is a boundary rule, not a language parser: it does not inspect string or
+comment syntax.
 
 When `auto_indent` is enabled, `Enter` carries the current line's indentation
-and adds one level after `{`, `(` or `[`. A closing bracket on an otherwise
-blank indented line removes one level before insertion, and `Backspace` in
-leading whitespace removes one level. Generated indentation follows the
-existing tabs-or-spaces style; new indentation uses tabs unless `expand_tabs`
-is true, in which case it uses spaces of width `tab_width`.
+and adds one level after `{`, `(` or `[`. Pressing `Enter` between empty `{}`,
+`()` or `[]` puts the closer on its own line at the opener's indentation and
+leaves the cursor on the blank inner line; nested pairs keep their surrounding
+structure. With `auto_indent` disabled the split still happens but no
+indentation is inserted. A closing bracket on an otherwise blank indented line
+removes one level before insertion, and `Backspace` in leading whitespace
+removes one level. Generated indentation follows the existing tabs-or-spaces
+style; new indentation uses tabs unless `expand_tabs` is true, in which case it
+uses spaces of width `tab_width`.
 
 The editor draws a reverse-video block at the logical cursor position, including
-empty lines, end of line, tabs and horizontally scrolled text. The real terminal
-cursor is hidden while editing and restored to the user's default shape on exit.
+empty lines, end of line, tabs and horizontally scrolled text. The overlay
+preserves whole Unicode grapheme clusters, so decomposed accents and combining
+marks are not split from their base character; wide glyphs stay two cells and
+only one cell of an expanded tab is highlighted. The real terminal cursor is
+hidden while editing and shown again on cleanup without changing its style.
 
 ### Prompt mode
 
@@ -240,6 +252,12 @@ save = "<C-s>"
 quit = "<C-q>"
 ```
 
+`auto_close_pairs = false` disables pair insertion, closer skipping, empty-pair
+deletion and Enter-in-pair expansion; typed characters are then inserted
+literally. `auto_indent = false` disables carried and generated indentation
+(Enter in an empty pair still moves the closer to its own line). Both flags
+default to `true` and existing config files need no changes.
+
 Named actions that can be remapped: `save`, `save_as`, `quit`, `force_quit`,
 `write_quit`, `undo`, `redo`, `search`, `search_backward`, `search_next`,
 `search_previous`, `command`, `copy_clipboard`, `clear_search`. Keys use Vim
@@ -273,14 +291,14 @@ The executable is `target/release/vellum`.
 - `.github/workflows/release.yml` — release archive and SHA-256 checksum.
 
 `make dist` writes deterministic
-`dist/vellum-0.2.1-x86_64-unknown-linux-gnu.tar.gz` and
-`dist/vellum-0.2.1-x86_64-unknown-linux-gnu.tar.gz.sha256`. The installer verifies
+`dist/vellum-0.2.2-x86_64-unknown-linux-gnu.tar.gz` and
+`dist/vellum-0.2.2-x86_64-unknown-linux-gnu.tar.gz.sha256`. The installer verifies
 the published checksum, and the Arch package pins the checksum of the actual
 published archive rather than a local rebuild.
 
 ## Scope and limitations
 
-Vellum 0.2.1 targets Linux x86_64 only; Windows and macOS are out of scope.
+Vellum 0.2.2 targets Linux x86_64 only; Windows and macOS are out of scope.
 It is a single-window, single-buffer editor without plugins, regex search,
 splits, tabs, or mouse support. Syntax highlighting is intentionally
 lightweight: it uses rule-based tokenisation for C, Rust, Python, JavaScript,

@@ -1,4 +1,4 @@
-# Vellum 0.2.1 example configuration.
+# Vellum 0.2.2 example configuration.
 # Copy to ~/.config/vellum/config.toml (or $XDG_CONFIG_HOME/vellum/config.toml).
 
 tab_width = 4
@@ -14,7 +14,10 @@ highlight = true
 
 [editing]
 expand_tabs = false
+# Carry indentation on Enter, indent after { ( [ and dedent before closers.
 auto_indent = true
+# Insert matching pairs, skip closers, delete empty pairs on Backspace and
+# expand an empty pair onto three lines on Enter.
 auto_close_pairs = true
 default_line_ending = "lf" # lf, crlf or none
 

@@ -6,6 +6,28 @@ follow semantic versioning.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-11-29
+
+### Fixed
+
+- `Enter` between an empty `{}`, `()` or `[]` now moves the closer to its own
+  line at the opener's indentation, keeps the cursor on the blank inner line,
+  preserves surrounding text and nested pairs, and remains one undo step. It
+  respects `auto_indent` and `auto_close_pairs`.
+- Quotes now open pairs at word boundaries, including before existing text,
+  after a completed word, after whitespace and before punctuation. Apostrophes
+  between two word characters are still left alone, so contractions such as
+  `don't` are not split. Closing-quote skipping, empty-pair deletion and undo
+  still work.
+- The reverse-video cursor overlay preserves complete Unicode grapheme clusters,
+  including decomposed accents and combining marks, while keeping wide glyphs,
+  tabs, empty lines, EOL and horizontal scrolling correct.
+- Terminal cleanup no longer requests a default cursor shape; it only shows the
+  real cursor again, resets colors, leaves the alternate screen and disables
+  bracketed paste and raw mode. A partial initialization failure is rolled back.
+- The Arch package metadata is prepared so the release tag, archive version,
+  checksum and source URL all agree.
+
 ## [0.2.1] - 2026-11-28
 
 ### Added
@@ -126,6 +148,7 @@ follow semantic versioning.
 - Search and substitution are literal, not regular-expression based.
 - Single buffer/window; no plugins, splits, tabs or mouse support.
 
+[0.2.2]: https://github.com/roland-yegon/vellum-cli/releases/tag/v0.2.2
 [0.2.1]: https://github.com/roland-yegon/vellum-cli/releases/tag/v0.2.1
 [0.2.0]: https://github.com/roland-yegon/vellum-cli/releases/tag/v0.2.0
 [0.1.1]: https://github.com/roland-yegon/vellum-cli/releases/tag/v0.1.1
