@@ -13,7 +13,7 @@ use std::{
 };
 
 use crossterm::{
-    cursor::{Hide, SetCursorStyle, Show},
+    cursor::{Hide, Show},
     event::{DisableBracketedPaste, EnableBracketedPaste},
     execute, queue,
     style::ResetColor,
@@ -29,20 +29,29 @@ pub enum TerminalError {
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 
+/// Commands used whenever Vellum releases the terminal.
+///
+/// The real terminal cursor is hidden while Vellum draws its own logical
+/// cursor. Showing it again is required, but its style is deliberately left
+/// untouched: `DefaultUserShape` is not a query and can change a user's chosen
+/// shape. These commands also avoid cursor-style capabilities entirely.
+fn restore_commands<W: Write>(out: &mut W) -> io::Result<()> {
+    queue!(
+        out,
+        DisableBracketedPaste,
+        ResetColor,
+        Show,
+        LeaveAlternateScreen
+    )
+}
+
 /// Restores the terminal to its original state. Safe to call repeatedly.
 pub fn restore_terminal() {
     if !ACTIVE.swap(false, Ordering::SeqCst) {
         return;
     }
     let mut stdout = io::stdout();
-    let _ = execute!(
-        stdout,
-        DisableBracketedPaste,
-        ResetColor,
-        SetCursorStyle::DefaultUserShape,
-        Show,
-        LeaveAlternateScreen
-    );
+    let _ = restore_commands(&mut stdout).and_then(|()| stdout.flush());
     let _ = disable_raw_mode();
 }
 
@@ -65,6 +74,9 @@ impl Terminal {
         enable_raw_mode()?;
         let mut stdout = io::stdout();
         if let Err(error) = execute!(stdout, EnterAlternateScreen, EnableBracketedPaste, Hide) {
+            // A partial setup may already have changed the screen, paste mode
+            // or cursor visibility. Undo all of them before leaving raw mode.
+            let _ = restore_commands(&mut stdout).and_then(|()| stdout.flush());
             let _ = disable_raw_mode();
             return Err(TerminalError::Io(error));
         }
@@ -87,5 +99,38 @@ impl Drop for Terminal {
             self.active = false;
             restore_terminal();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restore_shows_the_cursor_without_changing_its_style() {
+        let mut bytes = Vec::new();
+        restore_commands(&mut bytes).unwrap();
+        let output = String::from_utf8(bytes).unwrap();
+
+        assert!(
+            output.contains("\x1b[?25h"),
+            "cursor must be shown: {output:?}"
+        );
+        assert!(
+            output.contains("\x1b[?2004l"),
+            "bracketed paste must be disabled: {output:?}"
+        );
+        assert!(
+            output.contains("\x1b[?1049l"),
+            "alternate screen must be left: {output:?}"
+        );
+        assert!(
+            output.contains("\x1b[0m") || output.contains("\x1b[39;49m"),
+            "colors and attributes must be reset: {output:?}"
+        );
+        assert!(
+            !output.contains(" q"),
+            "cursor style must not be changed: {output:?}"
+        );
     }
 }
