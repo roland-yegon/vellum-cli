@@ -106,6 +106,45 @@ pub fn pair_span(line: &str, byte: usize, settings: EditSettings) -> Option<(usi
     (single_char(cluster_at(line, byte)?) == Some(closer)).then_some((start, end))
 }
 
+/// Text needed to split an empty pair onto three indented lines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PairSplit {
+    pub start: usize,
+    pub end: usize,
+    pub opener: String,
+    pub closer: String,
+    pub inner_indent: String,
+    pub closing_indent: String,
+}
+
+/// The empty pair around `byte`, expanded for Enter. Returns `None` when the
+/// cursor is not between an empty pair or pairs are disabled. Indentation is
+/// empty when `auto_indent` is off; otherwise the closer returns to the
+/// indentation of the line containing the opener.
+pub fn pair_split(line: &str, byte: usize, settings: EditSettings) -> Option<PairSplit> {
+    let (start, end) = pair_span(line, byte, settings)?;
+    let opener = cluster_at(line, start)?.to_owned();
+    let closer = cluster_at(line, text::prev_grapheme(line, end))?.to_owned();
+    if !closer.chars().next().is_some_and(is_bracket_closer) {
+        // Quotes are inline text, not blocks to expand onto three lines.
+        return None;
+    }
+    let base = leading_whitespace(line);
+    let (inner_indent, closing_indent) = if settings.auto_indent {
+        (next_indent(base, settings), base.to_owned())
+    } else {
+        (String::new(), String::new())
+    };
+    Some(PairSplit {
+        start,
+        end,
+        opener,
+        closer,
+        inner_indent,
+        closing_indent,
+    })
+}
+
 /// Leading whitespace of a line, used as the base for automatic indentation.
 pub fn leading_whitespace(line: &str) -> &str {
     let end = line
@@ -218,6 +257,31 @@ mod tests {
             pair_span("()", 1, EditSettings::new(false, true, true, 4)),
             None
         );
+    }
+
+    #[test]
+    fn pair_split_uses_the_opening_indentation() {
+        let split = pair_split("    {}", 5, settings()).unwrap();
+        assert_eq!((split.start, split.end), (4, 6));
+        assert_eq!((split.opener.as_str(), split.closer.as_str()), ("{", "}"));
+        assert_eq!(split.inner_indent, "        ");
+        assert_eq!(split.closing_indent, "    ");
+
+        let split = pair_split("{[]}", 2, settings()).unwrap();
+        assert_eq!((split.start, split.end), (1, 3));
+        assert_eq!((split.opener.as_str(), split.closer.as_str()), ("[", "]"));
+        assert_eq!(split.inner_indent, "    ");
+        assert_eq!(split.closing_indent, "");
+
+        let no_indent = EditSettings::new(true, false, true, 4);
+        let split = pair_split("    ()", 5, no_indent).unwrap();
+        assert_eq!(split.inner_indent, "");
+        assert_eq!(split.closing_indent, "");
+
+        assert!(pair_split("(x)", 1, settings()).is_none());
+        assert!(pair_split("{}", 0, settings()).is_none());
+        assert!(pair_split("\"\"", 1, settings()).is_none());
+        assert!(pair_split("{}", 1, EditSettings::new(false, true, true, 4)).is_none());
     }
 
     #[test]

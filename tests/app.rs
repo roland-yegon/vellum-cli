@@ -99,6 +99,93 @@ fn typing_a_closer_steps_over_an_existing_closer() {
 }
 
 #[test]
+fn enter_between_empty_brackets_moves_the_closer_to_its_own_line() {
+    let mut config = Config::default();
+    config.editing.expand_tabs = true;
+    for (open, close) in [('(', ')'), ('[', ']'), ('{', '}')] {
+        let mut app = app_with_config(config.clone(), "");
+        app.execute(Action::InsertChar(open));
+        app.execute(Action::InsertNewline);
+        assert_eq!(app.buffer().line_text(0), open.to_string());
+        assert_eq!(app.buffer().line_text(1), "    ");
+        assert_eq!(app.buffer().line_text(2), close.to_string());
+        assert_eq!(app.editor().pos(), Pos::new(1, 4), "{open}{close}");
+    }
+}
+
+#[test]
+fn enter_between_nested_pairs_keeps_the_outer_structure() {
+    let mut config = Config::default();
+    config.editing.expand_tabs = true;
+    let mut app = app_with_config(config, "");
+    app.execute(Action::InsertChar('{'));
+    app.execute(Action::InsertNewline);
+    app.execute(Action::InsertChar('['));
+    app.execute(Action::InsertNewline);
+    assert_eq!(app.buffer().text(), "{\n    [\n        \n    ]\n}");
+    assert_eq!(app.editor().pos(), Pos::new(2, 8));
+}
+
+#[test]
+fn enter_in_a_pair_uses_the_opening_indentation() {
+    let mut config = Config::default();
+    config.editing.expand_tabs = true;
+    let mut app = app_with_config(config, "    {}");
+    for _ in 0..5 {
+        app.execute(Action::Motion(Motion::Right, 1));
+    }
+    app.execute(Action::InsertNewline);
+    assert_eq!(app.buffer().line_text(0), "    {");
+    assert_eq!(app.buffer().line_text(1), "        ");
+    assert_eq!(app.buffer().line_text(2), "    }");
+    assert_eq!(app.editor().pos(), Pos::new(1, 8));
+}
+
+#[test]
+fn enter_in_a_pair_preserves_text_outside_the_pair() {
+    let mut config = Config::default();
+    config.editing.expand_tabs = true;
+    let mut app = app_with_config(config, "before {} after");
+    for _ in 0..8 {
+        app.execute(Action::Motion(Motion::Right, 1));
+    }
+    app.execute(Action::InsertNewline);
+    assert_eq!(app.buffer().line_text(0), "before {");
+    assert_eq!(app.buffer().line_text(1), "    ");
+    assert_eq!(app.buffer().line_text(2), "} after");
+    assert_eq!(app.editor().pos(), Pos::new(1, 4));
+}
+
+#[test]
+fn enter_in_a_pair_respects_auto_indent_and_is_one_undo_step() {
+    let mut config = Config::default();
+    config.editing.auto_indent = false;
+    let mut plain = app_with_config(config, "");
+    plain.execute(Action::InsertChar('{'));
+    plain.execute(Action::InsertNewline);
+    assert_eq!(plain.buffer().text(), "{\n\n}");
+    assert_eq!(plain.editor().pos(), Pos::new(1, 0));
+
+    plain.execute(Action::Undo);
+    assert_eq!(plain.buffer().text(), "{}");
+    assert_eq!(plain.editor().pos(), Pos::new(0, 1));
+    plain.execute(Action::Redo);
+    assert_eq!(plain.buffer().text(), "{\n\n}");
+    assert_eq!(plain.editor().pos(), Pos::new(1, 0));
+
+    let mut typed_config = Config::default();
+    typed_config.editing.expand_tabs = true;
+    let mut typed = app_with_config(typed_config, "");
+    typed.handle_key(key('i'));
+    typed.handle_key(key('{'));
+    typed.handle_key(special(KeyCode::Enter));
+    typed.handle_key(special(KeyCode::Esc));
+    assert_eq!(typed.buffer().text(), "{\n    \n}");
+    typed.handle_key(key('u'));
+    assert_eq!(typed.buffer().text(), "");
+}
+
+#[test]
 fn quotes_are_not_auto_closed_inside_words() {
     let mut app = app("dont");
     app.execute(Action::Motion(Motion::Right, 1));

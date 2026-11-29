@@ -646,25 +646,48 @@ impl App {
     }
 
     fn insert_newline(&mut self) {
+        let in_insert = matches!(self.mode, Mode::Insert);
+        if !in_insert {
+            self.editor.begin_change();
+        }
         let pos = self.editor.pos();
         let settings = self.edit_settings();
-        let indent = if settings.auto_indent {
-            let line = self.editor.buffer().line_text(pos.line).to_owned();
-            let base = rules::leading_whitespace(&line).to_owned();
-            let before_cursor = &line[..pos.col.min(line.len())];
-            if rules::opened_block_before_cursor(before_cursor) {
-                rules::next_indent(&base, settings)
-            } else {
-                base
-            }
+        let line = self.editor.buffer().line_text(pos.line).to_owned();
+        if let Some(split) = rules::pair_split(&line, pos.col, settings) {
+            // Only the empty pair is replaced; text before the opener and
+            // after the closer is left exactly where it was.
+            let mut value = split.opener;
+            value.push('\n');
+            value.push_str(&split.inner_indent);
+            value.push('\n');
+            value.push_str(&split.closing_indent);
+            value.push_str(&split.closer);
+            let start = Pos::new(pos.line, split.start);
+            self.editor
+                .delete_text(start, Pos::new(pos.line, split.end));
+            self.editor.insert_text(start, &value);
+            self.editor.cursor_mut().pos = Pos::new(pos.line + 1, split.inner_indent.len());
         } else {
-            String::new()
-        };
-        let mut value = String::from("\n");
-        value.push_str(&indent);
-        self.editor.insert_text(pos, &value);
-        self.editor.cursor_mut().pos = self.end_pos_after_insert(pos, &value);
+            let indent = if settings.auto_indent {
+                let base = rules::leading_whitespace(&line).to_owned();
+                let before_cursor = &line[..pos.col.min(line.len())];
+                if rules::opened_block_before_cursor(before_cursor) {
+                    rules::next_indent(&base, settings)
+                } else {
+                    base
+                }
+            } else {
+                String::new()
+            };
+            let mut value = String::from("\n");
+            value.push_str(&indent);
+            self.editor.insert_text(pos, &value);
+            self.editor.cursor_mut().pos = self.end_pos_after_insert(pos, &value);
+        }
         self.insert_typed = true;
+        if !in_insert {
+            self.editor.commit_change();
+        }
     }
 
     fn end_pos_after_insert(&self, start: Pos, inserted: &str) -> Pos {
