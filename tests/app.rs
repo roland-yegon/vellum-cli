@@ -195,6 +195,64 @@ fn quotes_are_not_auto_closed_inside_words() {
 }
 
 #[test]
+fn quotes_open_at_word_boundaries_and_before_punctuation() {
+    for ch in ['"', '\''] {
+        let mut before_word = app("hello");
+        before_word.execute(Action::InsertChar(ch));
+        assert_eq!(before_word.buffer().text(), format!("{ch}{ch}hello"));
+        assert_eq!(before_word.editor().pos(), Pos::new(0, 1));
+        before_word.execute(Action::Backspace);
+        assert_eq!(before_word.buffer().text(), "hello");
+
+        let mut after_word = app("hello");
+        after_word.execute(Action::Motion(Motion::LineEnd, 1));
+        after_word.execute(Action::InsertChar(ch));
+        assert_eq!(after_word.buffer().text(), format!("hello{ch}{ch}"));
+        assert_eq!(after_word.editor().pos(), Pos::new(0, 6));
+
+        let mut after_space = app("say hello");
+        for _ in 0..4 {
+            after_space.execute(Action::Motion(Motion::Right, 1));
+        }
+        after_space.execute(Action::InsertChar(ch));
+        assert_eq!(after_space.buffer().text(), format!("say {ch}{ch}hello"));
+        assert_eq!(after_space.editor().pos(), Pos::new(0, 5));
+
+        let mut before_punctuation = app(".next");
+        before_punctuation.execute(Action::InsertChar(ch));
+        assert_eq!(before_punctuation.buffer().text(), format!("{ch}{ch}.next"));
+    }
+}
+
+#[test]
+fn apostrophes_inside_contractions_stay_unpaired() {
+    let mut app = app("can");
+    app.execute(Action::Motion(Motion::LineEnd, 1));
+    app.execute(Action::InsertChar('t'));
+    app.execute(Action::Motion(Motion::Left, 1));
+    app.execute(Action::InsertChar('\''));
+    assert_eq!(app.buffer().text(), "can't");
+    assert_eq!(app.editor().pos(), Pos::new(0, 4));
+}
+
+#[test]
+fn quote_pairs_skip_closers_delete_and_undo() {
+    let mut app = app("\"\"");
+    app.execute(Action::Motion(Motion::Right, 1));
+    app.execute(Action::InsertChar('"'));
+    assert_eq!(app.buffer().text(), "\"\"");
+    assert_eq!(app.editor().pos(), Pos::new(0, 2));
+
+    app.execute(Action::Motion(Motion::Left, 1));
+    app.execute(Action::Backspace);
+    assert_eq!(app.buffer().text(), "");
+    app.execute(Action::Undo);
+    assert_eq!(app.buffer().text(), "\"\"");
+    app.execute(Action::Redo);
+    assert_eq!(app.buffer().text(), "");
+}
+
+#[test]
 fn auto_pairs_are_undoable_but_paste_and_selections_are_not_wrapped() {
     let mut paired = app("");
     paired.execute(Action::InsertChar('('));

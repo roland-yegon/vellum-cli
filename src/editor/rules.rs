@@ -81,9 +81,13 @@ pub fn should_auto_pair(ch: char, line: &str, byte: usize, settings: EditSetting
         return false;
     }
     if matches!(ch, '"' | '\'')
-        && (wordish(cluster_before(line, byte)) || wordish(cluster_at(line, byte)))
+        && wordish(cluster_before(line, byte))
+        && wordish(cluster_at(line, byte))
     {
-        // Apostrophes and quotes inside ordinary words are text, not pairs.
+        // A quote between two word characters is inside a word: a contraction
+        // such as `don't`, or text embedded in an identifier. At a word
+        // boundary (including before text or after a completed word) a quote
+        // still opens a pair.
         return false;
     }
     true
@@ -236,8 +240,20 @@ mod tests {
     #[test]
     fn quotes_inside_words_are_not_pairs() {
         assert!(!should_auto_pair('\'', "dont", 1, settings()));
+        assert!(!should_auto_pair('\'', "can", 2, settings()));
         assert!(!should_auto_pair('"', "ab", 1, settings()));
         assert!(should_auto_pair('"', "say ", 4, settings()));
+    }
+
+    #[test]
+    fn quotes_open_at_word_boundaries() {
+        assert!(should_auto_pair('"', "hello", 0, settings()));
+        assert!(should_auto_pair('"', "say", 3, settings()));
+        assert!(should_auto_pair('"', "say hello", 3, settings()));
+        assert!(should_auto_pair('"', "say, next", 4, settings()));
+        assert!(should_auto_pair('\'', "hello", 0, settings()));
+        assert!(should_auto_pair('\'', "words", 5, settings()));
+        assert!(should_auto_pair('\'', "after ", 6, settings()));
     }
 
     #[test]
