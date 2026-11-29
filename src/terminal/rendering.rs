@@ -361,16 +361,21 @@ fn rendered_cluster<'a>(cluster: &'a str, col: usize, tab_width: usize) -> Cow<'
     }
 }
 
-/// Keeps a reverse-video cursor to one terminal cell, except for a wide glyph.
-fn cursor_glyph(rendered: &str) -> String {
-    let first = match rendered.chars().next() {
-        Some(first) => first,
-        None => return " ".to_owned(),
-    };
-    if text::display_width(&first.to_string()) >= 2 {
+/// The rendered text under the cursor: one cell, except for a wide glyph.
+///
+/// `cluster` is the original grapheme and `rendered` its display form. The
+/// whole cluster is preserved so combining marks are never split from their
+/// base character. Single-cell clusters (including decomposed accents) are
+/// clipped to one column by grapheme, not by scalar or byte. Tabs expand to
+/// several spaces but only the cell under the cursor is highlighted.
+fn cursor_glyph(cluster: &str, rendered: &str) -> String {
+    if cluster == "\t" || rendered.is_empty() || text::display_width(rendered) == 0 {
+        return " ".to_owned();
+    }
+    if text::display_width(cluster) >= 2 {
         return rendered.to_owned();
     }
-    first.to_string()
+    text::truncate_display(rendered, 1)
 }
 
 /// Screen position of the document cursor after viewport scrolling.
@@ -400,9 +405,10 @@ fn cursor_cell(line: &str, byte: usize, tab_width: usize) -> String {
         if start < byte {
             continue;
         }
-        let rendered = rendered_cluster(&line[start..end], col, tab_width);
+        let cluster = &line[start..end];
+        let rendered = rendered_cluster(cluster, col, tab_width);
         if text::display_width(&rendered) > 0 {
-            return cursor_glyph(&rendered);
+            return cursor_glyph(cluster, &rendered);
         }
         // Zero-width format characters do not occupy a terminal cell.
         col = text::display_col_at_with_tab(line, end, tab_width);
@@ -554,11 +560,33 @@ mod tests {
     }
 
     #[test]
+    fn cursor_overlay_preserves_whole_grapheme_clusters() {
+        // Decomposed accents and combining marks stay attached to their base.
+        assert_eq!(cursor_cell("e\u{0301}x", 0, 4), "e\u{0301}");
+        assert_eq!(cursor_cell("éx", 0, 4), "é");
+        assert_eq!(cursor_cell("e\u{0301}\u{0300}x", 0, 4), "e\u{0301}\u{0300}");
+        assert_eq!(cursor_cell("a e\u{0301}", 2, 4), "e\u{0301}");
+        assert_eq!(cursor_cell("界x", 0, 4), "界");
+        assert_eq!(cursor_cell("🎉x", 0, 4), "🎉");
+
+        // Tabs expand to several cells but overlay only the current one.
+        assert_eq!(cursor_cell("\tabc", 0, 4), " ");
+        assert_eq!(cursor_cell("a\tb", 2, 4), "b");
+        assert_eq!(cursor_cell("", 0, 4), " ");
+        assert_eq!(cursor_cell("abc", 3, 4), " ");
+        assert_eq!(cursor_cell("abcdef", 5, 4), "f");
+        assert_eq!(cursor_cell("e\u{0301}", 3, 4), " ");
+    }
+
+    #[test]
     fn prompt_cursor_overlay_tracks_the_scrolled_glyph() {
         assert_eq!(glyph_at_display_col(":abc", 1), "a");
         assert_eq!(glyph_at_display_col(":abc", 4), " ");
         assert_eq!(glyph_at_display_col(":界x", 1), "界");
         assert_eq!(glyph_at_display_col(":界x", 3), "x");
+        assert_eq!(glyph_at_display_col(":e\u{0301}x", 1), "e\u{0301}");
+        assert_eq!(glyph_at_display_col(":e\u{0301}x", 3), " ");
+        assert_eq!(glyph_at_display_col(":界x", 2), " ");
         let (rendered, col) = prompt_view(":", "0123456789", 10, 5, 0, 4);
         assert_eq!(rendered, ":789");
         assert_eq!(glyph_at_display_col(&rendered, col as usize), " ");
